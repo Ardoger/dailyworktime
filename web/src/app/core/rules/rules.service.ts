@@ -42,7 +42,7 @@ export interface CellStatus {
 
 export type CellStatusInput = Pick<CellStatus, 'code' | 'name' | 'counts_as_rest' | 'has_lunch' | 'active'>;
 
-export interface Zone {
+interface Zone {
   id: number;
   name: string;
   sort_order: number;
