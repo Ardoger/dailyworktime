@@ -23,7 +23,7 @@ func runExtract(ctx context.Context, _ config.Config, args []string, stdout io.W
 	if len(args) != 1 {
 		return errors.New("usage: dailyworktime extract IMAGE")
 	}
-	f, err := os.Open(filepath.Clean(args[0])) // #nosec G304 -- the operator names a local image
+	f, err := os.Open(filepath.Clean(args[0])) // #nosec G304 G703 -- the operator names a local image on the command line
 	if err != nil {
 		return err
 	}
