@@ -120,14 +120,14 @@ func TestConfigDayRulesAndSettings(t *testing.T) {
 		return `{"days":[` + strings.Join(parts, ",") + `]}`
 	}
 	bad := map[string]string{
-		"hour out of range": full(day(1, "24:00", "10:30")),
-		"not HH:MM":         full(day(1, "9", "10:30")),
+		"hour out of range":   full(day(1, "24:00", "10:30")),
+		"not HH:MM":           full(day(1, "9", "10:30")),
 		"minute out of range": full(day(1, "09:60", "10:30")),
-		"repeated day":      full(day(2, "09:00", "10:30")),
-		"day 8":             full(day(8, "09:00", "10:30")),
-		"six days":          `{"days":[` + day(1, "09:00", "10:30") + `]}`,
-		"extra field":       strings.Replace(full(day(1, "09:00", "10:30")), `"days"`, `"extra":1,"days"`, 1),
-		"wrong type":        full(`{"day":"1","entry_normal":"09:00","entry_short_lunch":"10:30"}`),
+		"repeated day":        full(day(2, "09:00", "10:30")),
+		"day 8":               full(day(8, "09:00", "10:30")),
+		"six days":            `{"days":[` + day(1, "09:00", "10:30") + `]}`,
+		"extra field":         strings.Replace(full(day(1, "09:00", "10:30")), `"days"`, `"extra":1,"days"`, 1),
+		"wrong type":          full(`{"day":"1","entry_normal":"09:00","entry_short_lunch":"10:30"}`),
 	}
 	for name, body := range bad {
 		if rec := env.admin(http.MethodPut, "/api/admin/config/day-rules", body); rec.Code != 400 {
@@ -154,18 +154,18 @@ func TestConfigDayRulesAndSettings(t *testing.T) {
 	}
 	env.want(env.admin(http.MethodGet, "/api/admin/config/settings", ""), 200)
 	for name, mod := range map[string]string{
-		"unknown zone":    `timezone="Marte/Olimpo"`,
-		"Local zone":      `timezone="Local"`,
-		"empty zone":      `timezone=""`,
-		"bad cutoff":      `week_cutoff="8pm"`,
-		"zero lunch":      `short_lunch_minutes=0`,
-		"huge lunch":      `tentative_lunch_minutes=100000`,
-		"negative rest":   `rest_limit=-1`,
-		"am_from 0":       `am_from=0`,
-		"am_to 12":        `am_to=12`,
-		"from after to":   `am_from=9;am_to=8`,
-		"string for int":  `rest_limit="2"`,
-		"float for int":   `rest_limit=2.5`,
+		"unknown zone":   `timezone="Marte/Olimpo"`,
+		"Local zone":     `timezone="Local"`,
+		"empty zone":     `timezone=""`,
+		"bad cutoff":     `week_cutoff="8pm"`,
+		"zero lunch":     `short_lunch_minutes=0`,
+		"huge lunch":     `tentative_lunch_minutes=100000`,
+		"negative rest":  `rest_limit=-1`,
+		"am_from 0":      `am_from=0`,
+		"am_to 12":       `am_to=12`,
+		"from after to":  `am_from=9;am_to=8`,
+		"string for int": `rest_limit="2"`,
+		"float for int":  `rest_limit=2.5`,
 	} {
 		if rec := env.admin(http.MethodPut, "/api/admin/config/settings", settings(mod)); rec.Code != 400 {
 			t.Errorf("%s: status %d, want 400 (%s)", name, rec.Code, rec.Body.String())
@@ -197,17 +197,17 @@ func TestConfigMutatorsAndStatuses(t *testing.T) {
 	}
 
 	for name, body := range map[string]string{
-		"no color":        `{"code":"nuevo","name":"Nuevo"}`,
-		"short color":     `{"code":"nuevo","name":"Nuevo","color_hex":"#FFF"}`,
-		"named color":     `{"code":"nuevo","name":"Nuevo","color_hex":"red"}`,
-		"offset too big":  `{"code":"nuevo","name":"Nuevo","color_hex":"#FFFFFF","entry_offset_min":721}`,
-		"bad code":        `{"code":"1 nuevo","name":"Nuevo","color_hex":"#FFFFFF"}`,
-		"long name":       `{"code":"nuevo","name":"` + strings.Repeat("x", 41) + `","color_hex":"#FFFFFF"}`,
-		"control char":    `{"code":"nuevo","name":"a\u0000b","color_hex":"#FFFFFF"}`,
-		"duplicate":       `{"code":"DESCARGA","name":"Otra","color_hex":"#FFFFFF"}`,
-		"unknown field":   `{"code":"nuevo","name":"Nuevo","color_hex":"#FFFFFF","admin":true}`,
-		"string offset":   `{"code":"nuevo","name":"Nuevo","color_hex":"#FFFFFF","entry_offset_min":"5"}`,
-		"trailing data":   `{"code":"nuevo","name":"Nuevo","color_hex":"#FFFFFF"} {}`,
+		"no color":       `{"code":"nuevo","name":"Nuevo"}`,
+		"short color":    `{"code":"nuevo","name":"Nuevo","color_hex":"#FFF"}`,
+		"named color":    `{"code":"nuevo","name":"Nuevo","color_hex":"red"}`,
+		"offset too big": `{"code":"nuevo","name":"Nuevo","color_hex":"#FFFFFF","entry_offset_min":721}`,
+		"bad code":       `{"code":"1 nuevo","name":"Nuevo","color_hex":"#FFFFFF"}`,
+		"long name":      `{"code":"nuevo","name":"` + strings.Repeat("x", 41) + `","color_hex":"#FFFFFF"}`,
+		"control char":   `{"code":"nuevo","name":"a\u0000b","color_hex":"#FFFFFF"}`,
+		"duplicate":      `{"code":"DESCARGA","name":"Otra","color_hex":"#FFFFFF"}`,
+		"unknown field":  `{"code":"nuevo","name":"Nuevo","color_hex":"#FFFFFF","admin":true}`,
+		"string offset":  `{"code":"nuevo","name":"Nuevo","color_hex":"#FFFFFF","entry_offset_min":"5"}`,
+		"trailing data":  `{"code":"nuevo","name":"Nuevo","color_hex":"#FFFFFF"} {}`,
 	} {
 		if rec := env.admin(http.MethodPost, mp, body); rec.Code != 400 {
 			t.Errorf("%s: status %d, want 400 (%s)", name, rec.Code, rec.Body.String())
@@ -319,17 +319,17 @@ func TestConfigZonesAndEmployees(t *testing.T) {
 	// Employees.
 	const ep = "/api/admin/employees"
 	for name, body := range map[string]string{
-		"no zone":       `{"display_name":"Ana"}`,
-		"unknown zone":  `{"zone_id":99999,"display_name":"Ana"}`,
-		"no name":       `{"zone_id":` + zid + `}`,
-		"bad email":     `{"zone_id":` + zid + `,"display_name":"Ana","email":"ana@@x"}`,
-		"display email": `{"zone_id":` + zid + `,"display_name":"Ana","email":"Ana <ana@x.org>"}`,
+		"no zone":        `{"display_name":"Ana"}`,
+		"unknown zone":   `{"zone_id":99999,"display_name":"Ana"}`,
+		"no name":        `{"zone_id":` + zid + `}`,
+		"bad email":      `{"zone_id":` + zid + `,"display_name":"Ana","email":"ana@@x"}`,
+		"display email":  `{"zone_id":` + zid + `,"display_name":"Ana","email":"Ana <ana@x.org>"}`,
 		"opt-in no mail": `{"zone_id":` + zid + `,"display_name":"Ana","email_opt_in":true}`,
-		"long name":     `{"zone_id":` + zid + `,"display_name":"` + strings.Repeat("a", 81) + `"}`,
-		"many aliases":  `{"zone_id":` + zid + `,"display_name":"Ana","aliases":["1","2","3","4","5","6","7","8","9","10","11"]}`,
-		"empty alias":   `{"zone_id":` + zid + `,"display_name":"Ana","aliases":[" "]}`,
-		"unknown field": `{"zone_id":` + zid + `,"display_name":"Ana","role":"admin"}`,
-		"zone as text":  `{"zone_id":"1","display_name":"Ana"}`,
+		"long name":      `{"zone_id":` + zid + `,"display_name":"` + strings.Repeat("a", 81) + `"}`,
+		"many aliases":   `{"zone_id":` + zid + `,"display_name":"Ana","aliases":["1","2","3","4","5","6","7","8","9","10","11"]}`,
+		"empty alias":    `{"zone_id":` + zid + `,"display_name":"Ana","aliases":[" "]}`,
+		"unknown field":  `{"zone_id":` + zid + `,"display_name":"Ana","role":"admin"}`,
+		"zone as text":   `{"zone_id":"1","display_name":"Ana"}`,
 	} {
 		if rec := env.admin(http.MethodPost, ep, body); rec.Code != 400 {
 			t.Errorf("employee %s: %d, want 400 (%s)", name, rec.Code, rec.Body.String())

@@ -20,7 +20,7 @@ const (
 	msgCrossOrigin      = "solicitud de otro origen rechazada"
 	msgCSRF             = "falta el token CSRF o no es válido"
 	msgTooManyRequests  = "demasiadas solicitudes; espera un momento"
-	msgLoginFailed      ="Credenciales inválidas"
+	msgLoginFailed      = "Credenciales inválidas"
 	msgNotFound         = "no encontrado"
 	msgMethodNotAllowed = "método no permitido"
 	msgInternal         = "error interno"
