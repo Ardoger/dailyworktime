@@ -1,0 +1,9 @@
+// Design system, based on the Vien template (styles/):
+// - palettes: the 10 palettes in light and dark (class palette-* + theme-* on <html>),
+// - tokens: --vien-* raw values and --color-* semantic tokens per palette and mode,
+// - base and primitives: elements, cards, buttons, badges, forms, tables, page header.
+// Nunito (@fontsource/nunito) and simple-line-icons are registered in angular.json.
+
+@use 'styles/tokens';
+@use 'styles/base';
+@use 'styles/primitives';

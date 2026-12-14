@@ -1,0 +1,101 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # Weekly run (Mondays 06:00 UTC) to catch new advisories without a code change.
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: dwt
+          POSTGRES_PASSWORD: dwt-ci-only
+          POSTGRES_DB: dwt_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U dwt -d dwt_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://dwt:dwt-ci-only@127.0.0.1:5432/dwt_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      # go.mod says "go 1.26.0", which pins the first release and its known stdlib
+      # vulnerabilities (govulncheck fails on them): track the latest 1.26.x patch instead.
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          check-latest: true
+      - name: go mod tidy must not change go.mod or go.sum
+        run: |
+          go mod tidy
+          git diff --exit-code go.mod go.sum
+      - run: go build ./...
+      - run: go vet ./...
+      - run: go test ./... -count=1
+      # No rules are excluded: G201/G202 (SQL built by string formatting) must stay clean.
+      - name: gosec
+        run: go run github.com/securego/gosec/v2/cmd/gosec@latest ./...
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      # The lockfile was generated on Windows and only lists that platform's optional
+      # native packages (esbuild, parcel watcher, lmdb...), so `npm ci` reports them as
+      # missing on Linux. Complete the lockfile for all platforms (no install) first.
+      - run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - run: npm ci
+      - run: npm run build
+      - name: Unit tests (ChromeHeadless)
+        run: |
+          # Chrome's sandbox needs user namespaces, which the runner image may restrict:
+          # wrap the runner's Chrome with --no-sandbox (throwaway CI VM only).
+          printf '#!/bin/sh\nexec "%s" --no-sandbox "$@"\n' "$(command -v google-chrome)" > "$RUNNER_TEMP/chrome-nosandbox"
+          chmod +x "$RUNNER_TEMP/chrome-nosandbox"
+          CHROME_BIN="$RUNNER_TEMP/chrome-nosandbox" npm test -- --watch=false --browsers=ChromeHeadless
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npx knip
+
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # gitleaks CLI instead of gitleaks-action: the action needs a paid license for organizations.
+      - name: gitleaks (full history)
+        run: |
+          VERSION=8.28.0
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz" -o "$RUNNER_TEMP/gitleaks.tgz"
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --redact --verbose .

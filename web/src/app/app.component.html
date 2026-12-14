@@ -1,0 +1,10 @@
+<div class="shell" [class.sidebar-collapsed]="layout.sidebarCollapsed() && !layout.narrow()">
+  <app-sidebar class="shell-sidebar" />
+  <div class="shell-main">
+    <app-topnav />
+    <main class="shell-content">
+      <app-page-heading />
+      <router-outlet />
+    </main>
+  </div>
+</div>

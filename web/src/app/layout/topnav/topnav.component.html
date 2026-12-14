@@ -1,0 +1,26 @@
+<header class="topnav">
+  <button
+    type="button"
+    class="icon-btn"
+    (click)="layout.toggleMenu()"
+    aria-controls="app-sidebar"
+    [attr.aria-expanded]="layout.narrow() ? layout.drawerOpen() : !layout.sidebarCollapsed()"
+    aria-label="Mostrar u ocultar el menú"
+  >
+    <i class="simple-icon-menu" aria-hidden="true"></i>
+  </button>
+
+  <span class="title">dailyworktime</span>
+
+  <span class="spacer"></span>
+
+  <button
+    type="button"
+    class="icon-btn"
+    (click)="theme.toggle()"
+    [attr.aria-label]="theme.theme() === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'"
+    [attr.title]="theme.theme() === 'dark' ? 'Tema claro' : 'Tema oscuro'"
+  >
+    <i [class]="theme.theme() === 'dark' ? 'simple-icon-bulb' : 'simple-icon-star'" aria-hidden="true"></i>
+  </button>
+</header>

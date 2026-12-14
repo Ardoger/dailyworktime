@@ -1,0 +1,161 @@
+// CSS variables of the design system. Each palette (class palette-* on <html>) and mode
+// (class theme-light / theme-dark) emits the raw Vien values as --vien-* and the semantic
+// --color-* tokens the components use. Defaults without classes: bluenavy, light.
+@use 'sass:color';
+@use 'sass:list';
+@use 'sass:map';
+@use 'sass:math';
+@use 'palettes' as p;
+
+// WCAG relative luminance of a color.
+@function luminance($c) {
+  $sum: 0;
+  $weights: ('red': 0.2126, 'green': 0.7152, 'blue': 0.0722);
+  @each $channel, $weight in $weights {
+    $v: math.div(color.channel($c, $channel, $space: rgb), 255);
+    @if $v <= 0.03928 {
+      $v: math.div($v, 12.92);
+    } @else {
+      $v: math.pow(math.div($v + 0.055, 1.055), 2.4);
+    }
+    $sum: $sum + $v * $weight;
+  }
+  @return $sum;
+}
+
+@function contrast($a, $b) {
+  $la: luminance($a);
+  $lb: luminance($b);
+  @return math.div(math.max($la, $lb) + 0.05, math.min($la, $lb) + 0.05);
+}
+
+// Darkens (light background) or lightens (dark background) $fg until it reaches $ratio on $bg.
+@function readable($fg, $bg, $ratio: 4.5) {
+  $step: 3%;
+  @if luminance($bg) > 0.4 {
+    $step: -3%;
+  }
+  $i: 0;
+  @while contrast($fg, $bg) < $ratio and $i < 40 {
+    $fg: color.adjust($fg, $lightness: $step, $space: hsl);
+    $i: $i + 1;
+  }
+  @return $fg;
+}
+
+// White or near-black text, whichever reads better on $bg.
+@function on-color($bg) {
+  @if contrast(#ffffff, $bg) >= contrast(#141414, $bg) {
+    @return #ffffff;
+  }
+  @return #141414;
+}
+
+// Vien depth(n): bottom shadow + top shadow from the mode's offsets, blurs and opacities.
+@function depth($v, $n) {
+  $bottom: 0 list.nth(map.get($v, shadow-offsets-bottom), $n) * 1px
+    list.nth(map.get($v, shadow-blurs-bottom), $n) * 5px
+    rgba(0, 0, 0, list.nth(map.get($v, shadow-opacities-bottom), $n));
+  $top: 0 list.nth(map.get($v, shadow-offsets-top), $n) * 1px list.nth(map.get($v, shadow-blurs-top), $n) * 4px
+    rgba(0, 0, 0, list.nth(map.get($v, shadow-opacities-top), $n));
+  @return $bottom, $top;
+}
+
+@mixin palette-vars($v, $mode) {
+  $surface: map.get($v, foreground-color);
+  $surface-alt: map.get($v, separator-color-light);
+  $primary: readable(map.get($v, theme-color-1), $surface-alt);
+
+  // Raw Vien values.
+  @for $i from 1 through 6 {
+    --vien-theme-color-#{$i}: #{map.get($v, theme-color-#{$i})};
+    --vien-theme-color-#{$i}-10: #{rgba(map.get($v, theme-color-#{$i}), 0.1)};
+  }
+  @each $key in (separator-color, separator-color-light, background-color, foreground-color, input-background,
+    button-text-color, primary-color, secondary-color, muted-color, gradient-color-1, gradient-color-2, gradient-color-3)
+  {
+    --vien-#{$key}: #{map.get($v, $key)};
+  }
+  @for $n from 1 through 5 {
+    --vien-shadow-#{$n}: #{depth($v, $n)};
+  }
+  --vien-gradient: linear-gradient(
+    to right,
+    #{map.get($v, gradient-color-1)},
+    #{map.get($v, gradient-color-2)},
+    #{map.get($v, gradient-color-3)}
+  );
+
+  // Semantic tokens. Text greys and accents are pushed to WCAG AA (4.5:1) on the surfaces:
+  // Vien's own greys (#909090 on white, #696969 on dark) fall short.
+  --color-bg: #{map.get($v, background-color)};
+  --color-surface: #{$surface};
+  --color-surface-alt: #{$surface-alt};
+  --color-input-bg: #{map.get($v, input-background)};
+  --color-border: #{map.get($v, separator-color)};
+  --color-border-light: #{$surface-alt};
+  // Dark mode: Vien's #8f8f8f body text is too dim for long reading, start from a lighter grey.
+  $text: map.get($v, primary-color);
+  @if $mode == dark {
+    $text: #c8c8c8;
+  }
+  --color-text: #{readable($text, $surface-alt, 7)};
+  --color-text-muted: #{readable(map.get($v, muted-color), $surface-alt)};
+  --color-primary: #{$primary};
+  --color-primary-contrast: #{on-color($primary)};
+  --color-primary-soft: #{rgba($primary, 0.12)};
+  @each $name, $c in p.$status-colors {
+    $ink: readable($c, $surface-alt);
+    --color-#{$name}: #{$ink};
+    --color-#{$name}-soft: #{rgba($ink, 0.14)};
+    --color-#{$name}-contrast: #{on-color($ink)};
+  }
+  --shadow-card: var(--vien-shadow-1);
+  --shadow-raised: var(--vien-shadow-2);
+}
+
+@each $name, $modes in p.$palettes {
+  @each $mode, $v in $modes {
+    $selector: 'html.palette-#{$name}:not(.theme-dark)';
+    $fallback: ':root';
+    @if $mode == dark {
+      $selector: 'html.palette-#{$name}.theme-dark';
+      $fallback: 'html.theme-dark';
+    }
+    @if $name == p.$default-palette {
+      // Lower specificity: applies when <html> has no palette class yet.
+      $selector: '#{$fallback}, #{$selector}';
+    }
+    #{$selector} {
+      @include palette-vars($v, $mode);
+    }
+  }
+}
+
+// Mode-only tokens (independent of the palette).
+:root,
+html.theme-light {
+  color-scheme: light;
+  --color-sidebar-bg: #1e2022;
+  --color-sidebar-text: #c4c4c4;
+  --color-sidebar-active: #ffffff;
+}
+
+html.theme-dark {
+  color-scheme: dark;
+  --color-sidebar-bg: #121314;
+  --color-sidebar-text: #a8a8a8;
+  --color-sidebar-active: #ffffff;
+}
+
+// Radii: Vien's rounded variant ($border-radius-rounded) for cards, pills for buttons.
+:root {
+  --radius: 0.5rem;
+  --radius-card: 0.75rem;
+  --radius-pill: 50px;
+  --sidebar-width: 220px;
+  --sidebar-collapsed-width: 60px;
+  --topnav-height: 56px;
+  --font-sans: 'Nunito', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Code', 'Consolas', 'Liberation Mono', monospace;
+}
