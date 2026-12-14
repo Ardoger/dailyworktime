@@ -9,6 +9,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
+	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+	"github.com/riverqueue/river/rivermigrate"
 
 	"github.com/Ardoger/dailyworktime/migrations"
 )
@@ -31,10 +33,19 @@ func withProvider(pool *pgxpool.Pool, fn func(*goose.Provider) error) error {
 	return fn(provider)
 }
 
-// Migrate applies the pending embedded migrations and then seeds the default
-// rules (once; see SeedDefaults).
+// Migrate applies River's schema (the job queue), then the pending embedded
+// migrations, and then seeds the default rules (once; see SeedDefaults). It
+// runs as the schema owner: the server's role gets the tables through the
+// default privileges and never runs DDL.
 func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
-	err := withProvider(pool, func(p *goose.Provider) error {
+	migrator, err := rivermigrate.New(riverpgxv5.New(pool), nil)
+	if err != nil {
+		return fmt.Errorf("river migrator: %w", err)
+	}
+	if _, err := migrator.Migrate(ctx, rivermigrate.DirectionUp, nil); err != nil {
+		return fmt.Errorf("apply river migrations: %w", err)
+	}
+	err = withProvider(pool, func(p *goose.Provider) error {
 		results, err := p.Up(ctx)
 		if err != nil {
 			return fmt.Errorf("apply migrations: %w", err)

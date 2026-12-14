@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"os"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -43,6 +44,13 @@ type Deps struct {
 	// CSRFKey signs the XSRF-TOKEN of each session (SESSION_SECRET); required
 	// with Auth.
 	CSRFKey []byte
+	// Jobs enqueues the extraction of each upload and Storage is STORAGE_DIR,
+	// where the originals are saved; with Config they enable
+	// /api/admin/uploads.
+	Jobs    Enqueuer
+	Storage *os.Root
+	// UploadLimit is uploads per hour and admin; 0 uses the default.
+	UploadLimit int
 	// TrustedProxies may set X-Forwarded-For (TRUSTED_PROXY).
 	TrustedProxies []netip.Prefix
 	// APILimit and LoginLimit are requests per minute; 0 uses the defaults.
@@ -146,6 +154,12 @@ func NewRouter(d Deps) http.Handler {
 		group(api, "/admin", RoleAdmin, func(r chi.Router) {
 			if d.Config != nil {
 				(&configAPI{st: d.Config}).routes(r)
+			}
+			if d.Config != nil && d.Jobs != nil && d.Storage != nil {
+				(&uploadsAPI{
+					st: d.Config, jobs: d.Jobs, storage: d.Storage, now: now, logger: d.Logger,
+					perHour: newLimiter(limit(d.UploadLimit, DefaultUploadLimit), time.Hour, now),
+				}).routes(r)
 			}
 		})
 		group(api, "/me", RoleEmployee, nil)

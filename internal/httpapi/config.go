@@ -238,13 +238,18 @@ type settingsBody struct {
 	RestLimit             *int    `json:"rest_limit"`
 	AMFrom                *int    `json:"am_from"`
 	AMTo                  *int    `json:"am_to"`
+	// MaxExtractionsPerDay is optional in a PUT: absent keeps the current cap.
+	MaxExtractionsPerDay *int `json:"max_extractions_per_day"`
 }
+
+// maxExtractionsCap bounds max_extractions_per_day.
+const maxExtractionsCap = 1000
 
 func settingsResponse(s store.Settings) settingsBody {
 	return settingsBody{
 		Timezone: &s.Timezone, WeekCutoff: ptr(s.WeekCutoff.HHMM()),
 		ShortLunchMinutes: &s.ShortLunchMinutes, TentativeLunchMinutes: &s.TentativeLunchMinutes,
-		RestLimit: &s.RestLimit, AMFrom: &s.AMFrom, AMTo: &s.AMTo,
+		RestLimit: &s.RestLimit, AMFrom: &s.AMFrom, AMTo: &s.AMTo, MaxExtractionsPerDay: &s.MaxExtractionsPerDay,
 	}
 }
 
@@ -291,13 +296,26 @@ func (c *configAPI) putSettings(w http.ResponseWriter, r *http.Request) {
 	if msg == "" && *b.AMFrom > *b.AMTo {
 		msg = "la mañana debe empezar antes de terminar (am_from ≤ am_to)"
 	}
+	if msg == "" && b.MaxExtractionsPerDay != nil {
+		msg = inRange("el tope diario de extracciones", *b.MaxExtractionsPerDay, 0, maxExtractionsCap)
+	}
 	if msg != "" {
 		badRequest(w, msg)
 		return
 	}
+	maxExtractions := b.MaxExtractionsPerDay
+	if maxExtractions == nil {
+		cur, err := c.st.Settings(r.Context())
+		if err != nil {
+			writeInternalError(w, r, err)
+			return
+		}
+		maxExtractions = &cur.MaxExtractionsPerDay
+	}
 	err := c.st.SetSettings(r.Context(), adminID(r), store.Settings{
 		Timezone: tz, WeekCutoff: cutoff, ShortLunchMinutes: *b.ShortLunchMinutes,
 		TentativeLunchMinutes: *b.TentativeLunchMinutes, RestLimit: *b.RestLimit, AMFrom: *b.AMFrom, AMTo: *b.AMTo,
+		MaxExtractionsPerDay: *maxExtractions,
 	})
 	if err != nil {
 		writeInternalError(w, r, err)

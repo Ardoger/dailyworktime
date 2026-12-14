@@ -98,6 +98,12 @@ func TestMigrateInOwnSchema(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT table_schema FROM information_schema.tables WHERE table_name = 'settings' AND table_schema = current_schema()").Scan(&schema); err != nil {
 		t.Fatalf("settings table not in the test schema: %v", err)
 	}
+	// River's queue is part of the same migration run, in the same schema.
+	for _, table := range []string{"river_job", "river_migration", "uploads"} {
+		if err := pool.QueryRow(ctx, "SELECT table_schema FROM information_schema.tables WHERE table_name = $1 AND table_schema = current_schema()", table).Scan(&schema); err != nil {
+			t.Errorf("%s table not in the test schema: %v", table, err)
+		}
+	}
 
 	// The default timezone is seeded by Migrate; a probe key checks writes.
 	if _, err := pool.Exec(ctx, "INSERT INTO settings (key, value) VALUES ($1, $2)", "probe", `"America/Mexico_City"`); err != nil {

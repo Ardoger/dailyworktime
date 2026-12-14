@@ -1,0 +1,95 @@
+// Package jobs runs the slow tasks (extraction now; rendering and delivery
+// later) on River, a job queue stored in Postgres. River's tables are created
+// by store.Migrate with the migrations role; the server only reads and writes
+// them. River UI is not part of the binary.
+package jobs
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+)
+
+const (
+	defaultWorkers    = 2
+	defaultJobTimeout = 5 * time.Minute
+	cancelTimeout     = 5 * time.Second
+)
+
+// Config are the collaborators of the workers.
+type Config struct {
+	// Store moves each upload through its statuses (a *store.Store).
+	Store  uploadStore
+	Logger *slog.Logger
+}
+
+// Client enqueues jobs and, once started, works them.
+type Client struct {
+	river *river.Client[pgx.Tx]
+}
+
+// New builds the client without starting it: an unstarted client only
+// inserts jobs.
+func New(pool *pgxpool.Pool, cfg Config) (*Client, error) {
+	if cfg.Store == nil {
+		return nil, errors.New("jobs: Store is required")
+	}
+	if cfg.Logger == nil {
+		cfg.Logger = slog.Default()
+	}
+	workers := river.NewWorkers()
+	river.AddWorker(workers, &extractWorker{store: cfg.Store, logger: cfg.Logger})
+
+	rc, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
+		Queues:     map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: defaultWorkers}},
+		Workers:    workers,
+		Logger:     cfg.Logger,
+		JobTimeout: defaultJobTimeout,
+		// Must exceed the job timeout, or River would hand a running job to
+		// another worker.
+		RescueStuckJobsAfter: defaultJobTimeout + 5*time.Minute,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("river client: %w", err)
+	}
+	return &Client{river: rc}, nil
+}
+
+// Start begins working jobs. Cancelling ctx is a hard stop: use Stop.
+func (c *Client) Start(ctx context.Context) error {
+	if err := c.river.Start(ctx); err != nil {
+		return fmt.Errorf("start job queue: %w", err)
+	}
+	return nil
+}
+
+// Stop stops fetching jobs and waits for the running ones until ctx ends;
+// then it cancels them, and River retries them on the next start.
+func (c *Client) Stop(ctx context.Context) error {
+	err := c.river.Stop(ctx)
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cancelTimeout)
+		defer cancel()
+		err = c.river.StopAndCancel(cctx)
+	}
+	if err != nil {
+		return fmt.Errorf("stop job queue: %w", err)
+	}
+	return nil
+}
+
+// EnqueueExtract adds the extract job of an upload inside tx (see
+// store.EnqueueFunc).
+func (c *Client) EnqueueExtract(ctx context.Context, tx pgx.Tx, uploadID int64) error {
+	if _, err := c.river.InsertTx(ctx, tx, ExtractArgs{UploadID: uploadID}, nil); err != nil {
+		return fmt.Errorf("insert extract job: %w", err)
+	}
+	return nil
+}
