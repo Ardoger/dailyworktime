@@ -46,7 +46,14 @@ if (Test-Path web/package.json) {
         function DepsHash { $h = (Get-FileHash package.json -Algorithm SHA256).Hash; if (Test-Path package-lock.json) { $h += (Get-FileHash package-lock.json -Algorithm SHA256).Hash }; $h }
         $installed = if (Test-Path $hashFile) { (Get-Content $hashFile -Raw).Trim() } else { '' }
         if ($installed -ne (DepsHash)) {
-            if (Test-Path package-lock.json) { Step 'npm ci' { npm ci --no-audit --no-fund } }
+            if (Test-Path package-lock.json) {
+                Write-Host '== npm ci'
+                npm ci --no-audit --no-fund
+                if ($LASTEXITCODE -ne 0) {
+                    # package.json changed (new or updated dependency) and the lockfile no longer matches.
+                    Step 'npm install (updates package-lock.json: commit it)' { npm install --no-audit --no-fund }
+                }
+            }
             else { Step 'npm install (creates package-lock.json: commit it)' { npm install --no-audit --no-fund } }
             Set-Content $hashFile (DepsHash)
         }
