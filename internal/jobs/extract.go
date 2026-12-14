@@ -3,12 +3,17 @@ package jobs
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
 	"github.com/riverqueue/river"
 
+	"github.com/Ardoger/dailyworktime/internal/extract"
+	"github.com/Ardoger/dailyworktime/internal/review"
+	"github.com/Ardoger/dailyworktime/internal/schedule"
 	"github.com/Ardoger/dailyworktime/internal/store"
+	"github.com/Ardoger/dailyworktime/internal/vision"
 )
 
 // extractAttempts bounds the retries of an extraction: each one may cost a
@@ -24,7 +29,26 @@ const failTimeout = 10 * time.Second
 // uploadStore is the part of the store the extract worker needs.
 type uploadStore interface {
 	TransitionUpload(ctx context.Context, id int64, from []string, to, errMsg string) error
+	Upload(ctx context.Context, id int64) (store.Upload, error)
+	LoadRules(ctx context.Context) (schedule.Rules, error)
+	Zones(ctx context.Context) ([]store.Zone, error)
+	Employees(ctx context.Context, f store.EmployeeFilter) ([]store.Employee, error)
+	CompleteExtraction(ctx context.Context, id int64, ex store.Extraction) error
 }
+
+// Originals reads the uploaded images; *os.Root on STORAGE_DIR implements it.
+type Originals interface {
+	ReadFile(name string) ([]byte, error)
+}
+
+// permanentError is a failure no retry can fix (a missing or undecodable
+// original, nothing readable in the image).
+type permanentError struct{ err error }
+
+func (e permanentError) Error() string { return e.err.Error() }
+func (e permanentError) Unwrap() error { return e.err }
+
+func permanent(format string, a ...any) error { return permanentError{fmt.Errorf(format, a...)} }
 
 // ExtractArgs is the extract job of one upload.
 type ExtractArgs struct {
@@ -41,13 +65,16 @@ func (ExtractArgs) InsertOpts() river.InsertOpts {
 
 type extractWorker struct {
 	river.WorkerDefaults[ExtractArgs]
-	store  uploadStore
-	logger *slog.Logger
+	store     uploadStore
+	originals Originals
+	extractor extract.Extractor
+	reader    vision.Reader
+	logger    *slog.Logger
 }
 
 // Work moves the upload from queued to extracting, extracts it and leaves it
-// in review. When the last attempt fails, the upload is marked failed with a
-// generic message.
+// in review. When the last attempt fails, or the failure is permanent, the
+// upload is marked failed with a generic message and the cause is logged.
 func (w *extractWorker) Work(ctx context.Context, job *river.Job[ExtractArgs]) error {
 	id := job.Args.UploadID
 	err := w.store.TransitionUpload(ctx, id, []string{store.UploadQueued, store.UploadExtracting}, store.UploadExtracting, "")
@@ -59,27 +86,143 @@ func (w *extractWorker) Work(ctx context.Context, job *river.Job[ExtractArgs]) e
 	if err == nil {
 		err = w.extract(ctx, id)
 	}
-	if err == nil {
-		err = w.store.TransitionUpload(ctx, id, []string{store.UploadExtracting}, store.UploadReview, "")
+	if errors.Is(err, store.ErrNotFound) {
+		// It left extracting while we worked (deleted or moved on).
+		w.logger.WarnContext(ctx, "extract: upload changed during extraction", "upload_id", id)
+		return nil
 	}
-	if err != nil && job.Attempt >= job.MaxAttempts {
+	var perm permanentError
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &perm):
+		w.fail(ctx, id, err)
+		return river.JobCancel(err)
+	case job.Attempt >= job.MaxAttempts:
 		w.fail(ctx, id, err)
 	}
 	return err
 }
 
-// extract reads the schedule out of the image.
-//
-// TODO(F2 step 4): open the original under STORAGE_DIR, detect the grid and
-// the cell colors, read the text with Claude, merge both, store upload_rows
-// and upload_cells and build the draft. Until then the upload goes straight
-// to review with nothing extracted.
-func (w *extractWorker) extract(_ context.Context, _ int64) error {
-	return nil
+// extract reads the original, finds the grid and reads the text, merges
+// both, computes the draft and stores it, leaving the upload in review.
+func (w *extractWorker) extract(ctx context.Context, id int64) error {
+	up, err := w.store.Upload(ctx, id)
+	if err != nil {
+		return fmt.Errorf("read upload: %w", err)
+	}
+	if w.originals == nil {
+		return permanent("no storage configured")
+	}
+	data, err := w.originals.ReadFile(up.FilePath)
+	if err != nil {
+		return permanent("read original: %w", err)
+	}
+	img, err := extract.Decode(data)
+	if err != nil {
+		return permanent("decode original: %w", err)
+	}
+	rules, err := w.store.LoadRules(ctx)
+	if err != nil {
+		return err
+	}
+	cat, err := w.catalog(ctx)
+	if err != nil {
+		return err
+	}
+
+	var grid *extract.Grid
+	if w.extractor != nil {
+		grid, err = w.extractor.Extract(ctx, img, rules)
+		switch {
+		case errors.Is(err, extract.ErrNoTable):
+			w.logger.WarnContext(ctx, "extract: no grid found", "upload_id", id, "error", err)
+			grid = nil
+		case err != nil:
+			return fmt.Errorf("extract grid: %w", err)
+		}
+	}
+
+	var read *vision.Result
+	switch {
+	case w.reader == nil:
+		w.logger.WarnContext(ctx, "extract: no vision reader configured", "upload_id", id)
+	default:
+		read, err = w.reader.Read(ctx, data)
+		switch {
+		case vision.NeedsReview(err):
+			// A person has to capture the text; the grid still helps.
+			w.logger.WarnContext(ctx, "extract: text not read", "upload_id", id, "error", err)
+			read = nil
+		case err != nil:
+			return fmt.Errorf("read text: %w", err)
+		}
+	}
+	if grid == nil && read == nil {
+		return permanent("neither the grid nor the text could be read")
+	}
+
+	res := review.Merge(grid, read, cat, rules)
+	return w.store.CompleteExtraction(ctx, id, toExtraction(res))
 }
 
-// fail marks the upload failed after its last attempt. It uses its own
-// deadline: the job's context may be the one that expired.
+func (w *extractWorker) catalog(ctx context.Context) (review.Catalog, error) {
+	zones, err := w.store.Zones(ctx)
+	if err != nil {
+		return review.Catalog{}, err
+	}
+	emps, err := w.store.Employees(ctx, store.EmployeeFilter{})
+	if err != nil {
+		return review.Catalog{}, err
+	}
+	var cat review.Catalog
+	for _, z := range zones {
+		cat.Zones = append(cat.Zones, review.Zone{ID: z.ID, Name: z.Name, Active: z.Active})
+	}
+	for _, e := range emps {
+		cat.Employees = append(cat.Employees, review.Employee{ID: e.ID, ZoneID: e.ZoneID, Name: e.DisplayName, Aliases: e.Aliases, Active: e.Active})
+	}
+	return cat, nil
+}
+
+// toExtraction maps the merged upload to its stored form.
+func toExtraction(res review.Result) store.Extraction {
+	ex := store.Extraction{Warnings: res.Warnings}
+	for _, r := range res.Rows {
+		row := store.UploadRow{
+			Index: r.Index, Kind: r.Kind, RawName: r.RawName, ZoneName: r.ZoneName,
+			ZoneID: r.ZoneID, EmployeeID: r.EmployeeID, Proposal: r.Proposal, Warnings: r.Warnings,
+		}
+		for _, c := range r.Cells {
+			cell := store.UploadCell{
+				Day: int(c.Day), RawText: c.RawText, ColorHex: c.ColorHex, MutatorCode: c.MutatorCode,
+				Confidence: c.Confidence, ParseError: c.ParseError, Warnings: c.Warnings,
+			}
+			if d := c.Draft; d != nil {
+				cell.DraftKind, cell.StatusCode, cell.Note = string(d.Kind), d.StatusCode, d.Note
+				if d.Entry != nil {
+					cell.Entry = new(int(*d.Entry))
+				}
+				if d.Lunch != nil {
+					cell.LunchStart, cell.LunchEnd = new(int(d.Lunch.Start)), new(int(d.Lunch.End))
+					cell.LunchTentative = d.Lunch.Tentative
+				}
+			}
+			row.Cells = append(row.Cells, cell)
+		}
+		ex.Rows = append(ex.Rows, row)
+	}
+	for _, c := range res.Conflicts {
+		ex.Conflicts = append(ex.Conflicts, store.UploadConflict{
+			ZoneName: c.Zone, ZoneID: c.ZoneID, Day: int(c.Day), Kind: string(c.Kind),
+			Employees: c.Employees, Possible: c.Possible, Detail: c.Detail,
+		})
+	}
+	return ex
+}
+
+// fail marks the upload failed. It uses its own deadline: the job's context
+// may be the one that expired.
 func (w *extractWorker) fail(ctx context.Context, id int64, cause error) {
 	w.logger.ErrorContext(ctx, "extract: giving up", "upload_id", id, "error", cause)
 	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), failTimeout)

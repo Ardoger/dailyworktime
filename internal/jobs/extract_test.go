@@ -1,10 +1,17 @@
 package jobs
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"image"
+	"image/color"
+	"image/png"
 	"io"
+	"io/fs"
 	"log/slog"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -12,17 +19,24 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 
+	"github.com/Ardoger/dailyworktime/internal/extract"
+	"github.com/Ardoger/dailyworktime/internal/schedule"
 	"github.com/Ardoger/dailyworktime/internal/store"
+	"github.com/Ardoger/dailyworktime/internal/vision"
 )
 
 var quietLogger = slog.New(slog.NewTextHandler(io.Discard, nil))
 
-// fakeUploads records the transitions and can fail the one into a status.
+const testFile = "uploads/0123456789abcdef0123456789abcdef.png"
+
+// fakeUploads records the transitions and what the extraction stored.
 type fakeUploads struct {
-	steps  []string
-	failTo string
-	gone   bool
-	msg    string
+	steps     []string
+	failTo    string
+	gone      bool
+	msg       string
+	completed *store.Extraction
+	failSave  bool
 }
 
 func (f *fakeUploads) TransitionUpload(_ context.Context, _ int64, from []string, to, errMsg string) error {
@@ -39,6 +53,81 @@ func (f *fakeUploads) TransitionUpload(_ context.Context, _ int64, from []string
 	return nil
 }
 
+func (f *fakeUploads) Upload(_ context.Context, id int64) (store.Upload, error) {
+	return store.Upload{ID: id, FilePath: testFile, Status: store.UploadExtracting}, nil
+}
+
+func (f *fakeUploads) LoadRules(context.Context) (schedule.Rules, error) {
+	return schedule.DefaultRules(), nil
+}
+
+func (f *fakeUploads) Zones(context.Context) ([]store.Zone, error) {
+	return []store.Zone{{ID: 1, Name: "Zona 2", Active: true}}, nil
+}
+
+func (f *fakeUploads) Employees(context.Context, store.EmployeeFilter) ([]store.Employee, error) {
+	return []store.Employee{{ID: 5, ZoneID: 1, DisplayName: "German", Active: true}}, nil
+}
+
+func (f *fakeUploads) CompleteExtraction(_ context.Context, _ int64, ex store.Extraction) error {
+	if f.failSave {
+		return errors.New("boom")
+	}
+	f.steps = append(f.steps, "extracting>review")
+	f.completed = &ex
+	return nil
+}
+
+// fakeFiles serves one image, or none.
+type fakeFiles map[string][]byte
+
+func (f fakeFiles) ReadFile(name string) ([]byte, error) {
+	if data, ok := f[name]; ok {
+		return data, nil
+	}
+	return nil, fs.ErrNotExist
+}
+
+type fakeExtractor struct {
+	grid *extract.Grid
+	err  error
+}
+
+func (f fakeExtractor) Extract(context.Context, image.Image, schedule.Rules) (*extract.Grid, error) {
+	return f.grid, f.err
+}
+
+type fakeReader struct {
+	res *vision.Result
+	err error
+}
+
+func (f fakeReader) Read(context.Context, []byte) (*vision.Result, error) { return f.res, f.err }
+
+func tinyPNG(t *testing.T) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	img.Set(0, 0, color.Black)
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func recorded(t *testing.T) *vision.Result {
+	t.Helper()
+	data, err := os.ReadFile("../../testdata/vision/horario_ejemplo.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r vision.Result
+	if err := json.Unmarshal(data, &r); err != nil {
+		t.Fatal(err)
+	}
+	return &r
+}
+
 func extractJob(attempt int) *river.Job[ExtractArgs] {
 	return &river.Job[ExtractArgs]{
 		JobRow: &rivertype.JobRow{Attempt: attempt, MaxAttempts: extractAttempts},
@@ -48,10 +137,16 @@ func extractJob(attempt int) *river.Job[ExtractArgs] {
 
 func TestExtractWorker(t *testing.T) {
 	ctx := context.Background()
+	newWorker := func(t *testing.T, f *fakeUploads, ex extract.Extractor, rd vision.Reader) *extractWorker {
+		return &extractWorker{
+			store: f, originals: fakeFiles{testFile: tinyPNG(t)}, extractor: ex, reader: rd, logger: quietLogger,
+		}
+	}
+	noTable := fakeExtractor{err: extract.ErrNoTable}
 
 	t.Run("queued to extracting to review", func(t *testing.T) {
 		f := &fakeUploads{}
-		w := &extractWorker{store: f, logger: quietLogger}
+		w := newWorker(t, f, noTable, fakeReader{res: recorded(t)})
 		if err := w.Work(ctx, extractJob(1)); err != nil {
 			t.Fatal(err)
 		}
@@ -59,18 +154,91 @@ func TestExtractWorker(t *testing.T) {
 		if !slices.Equal(f.steps, want) {
 			t.Errorf("steps = %v, want %v", f.steps, want)
 		}
+		ex := f.completed
+		if len(ex.Rows) != 29 || len(ex.Warnings) != 1 || !strings.Contains(ex.Warnings[0], "cuadrícula") {
+			t.Fatalf("stored %d rows, warnings %q", len(ex.Rows), ex.Warnings)
+		}
+		german := ex.Rows[6]
+		if german.RawName != "German" || german.EmployeeID == nil || *german.EmployeeID != 5 || len(german.Cells) != 7 {
+			t.Errorf("German = %+v", german)
+		}
+		if c := german.Cells[2]; c.DraftKind != "work" || c.Entry == nil || *c.Entry != int(schedule.At(10, 30)) ||
+			c.LunchStart == nil || *c.LunchStart != int(schedule.At(15, 0)) || c.Note != "Media hora de comida" {
+			t.Errorf("German miércoles = %+v", c)
+		}
+		if gustavo := ex.Rows[3]; gustavo.Proposal != "new_employee" || gustavo.EmployeeID != nil {
+			t.Errorf("Gustavo = %+v", gustavo)
+		}
+		n := 0
+		for _, c := range ex.Conflicts {
+			if c.ZoneName == "Zona 2" {
+				n++
+			}
+		}
+		if n != 9 {
+			t.Errorf("Zona 2 conflicts = %d, want 9", n)
+		}
+	})
+
+	t.Run("text that needs review keeps the grid", func(t *testing.T) {
+		f := &fakeUploads{}
+		grid := &extract.Grid{Columns: make([]int, extract.Days+2), Rows: []extract.Row{
+			{Kind: extract.RowHeader}, {Kind: extract.RowZone}, {Kind: extract.RowEmployee},
+		}}
+		w := newWorker(t, f, fakeExtractor{grid: grid}, fakeReader{err: vision.ErrRefused})
+		if err := w.Work(ctx, extractJob(1)); err != nil {
+			t.Fatal(err)
+		}
+		if f.completed == nil || len(f.completed.Rows) != 2 || len(f.completed.Warnings) != 1 {
+			t.Errorf("stored %+v", f.completed)
+		}
+	})
+
+	t.Run("a failed vision call is retried", func(t *testing.T) {
+		f := &fakeUploads{}
+		w := newWorker(t, f, noTable, fakeReader{err: vision.ErrAPI})
+		if err := w.Work(ctx, extractJob(1)); !errors.Is(err, vision.ErrAPI) {
+			t.Fatalf("Work = %v, want ErrAPI", err)
+		}
+		if f.completed != nil || f.msg != "" {
+			t.Errorf("stored %+v, failed %q", f.completed, f.msg)
+		}
+	})
+
+	t.Run("nothing readable fails at once", func(t *testing.T) {
+		f := &fakeUploads{}
+		w := newWorker(t, f, noTable, fakeReader{err: vision.ErrInvalidOutput})
+		if err := w.Work(ctx, extractJob(1)); err == nil {
+			t.Fatal("Work succeeded")
+		}
+		// Marked failed on the first attempt: it is not retried.
+		if f.msg != msgExtractFailed {
+			t.Errorf("stored error = %q", f.msg)
+		}
+	})
+
+	t.Run("a missing original fails at once with a generic message", func(t *testing.T) {
+		f := &fakeUploads{}
+		w := newWorker(t, f, noTable, fakeReader{res: recorded(t)})
+		w.originals = fakeFiles{}
+		if err := w.Work(ctx, extractJob(1)); err == nil {
+			t.Fatal("Work succeeded")
+		}
+		if f.msg != msgExtractFailed || strings.Contains(f.msg, testFile) {
+			t.Errorf("stored error = %q", f.msg)
+		}
 	})
 
 	t.Run("missing upload completes the job", func(t *testing.T) {
-		w := &extractWorker{store: &fakeUploads{gone: true}, logger: quietLogger}
+		w := newWorker(t, &fakeUploads{gone: true}, noTable, nil)
 		if err := w.Work(ctx, extractJob(1)); err != nil {
 			t.Errorf("Work = %v, want nil", err)
 		}
 	})
 
 	t.Run("an early failure is retried without marking failed", func(t *testing.T) {
-		f := &fakeUploads{failTo: store.UploadReview}
-		w := &extractWorker{store: f, logger: quietLogger}
+		f := &fakeUploads{failSave: true}
+		w := newWorker(t, f, noTable, fakeReader{res: recorded(t)})
 		if err := w.Work(ctx, extractJob(1)); err == nil {
 			t.Fatal("Work succeeded")
 		}
@@ -80,8 +248,8 @@ func TestExtractWorker(t *testing.T) {
 	})
 
 	t.Run("the last failure marks failed with a generic message", func(t *testing.T) {
-		f := &fakeUploads{failTo: store.UploadReview}
-		w := &extractWorker{store: f, logger: quietLogger}
+		f := &fakeUploads{failSave: true}
+		w := newWorker(t, f, noTable, fakeReader{res: recorded(t)})
 		if err := w.Work(ctx, extractJob(extractAttempts)); err == nil {
 			t.Fatal("Work succeeded")
 		}

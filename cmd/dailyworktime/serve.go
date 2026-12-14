@@ -15,6 +15,7 @@ import (
 	"github.com/Ardoger/dailyworktime/internal/httpapi"
 	"github.com/Ardoger/dailyworktime/internal/jobs"
 	"github.com/Ardoger/dailyworktime/internal/store"
+	"github.com/Ardoger/dailyworktime/internal/vision"
 )
 
 const shutdownTimeout = 15 * time.Second
@@ -50,8 +51,21 @@ func runServe(ctx context.Context, cfg config.Config, args []string, _ io.Writer
 		slog.WarnContext(ctx, "database unreachable at startup", "error", err)
 	}
 
+	// Without a key the text is not read: uploads reach the review with the
+	// grid only and the admin captures the text.
+	var reader vision.Reader
+	if cfg.AnthropicAPIKey != "" {
+		client, err := vision.New(vision.Options{APIKey: cfg.AnthropicAPIKey, Model: cfg.ClaudeModel})
+		if err != nil {
+			return err
+		}
+		reader = client
+	} else {
+		slog.WarnContext(ctx, "ANTHROPIC_API_KEY not set: uploads will not have their text read")
+	}
+
 	st := store.New(pool)
-	queue, err := jobs.New(pool, jobs.Config{Store: st, Logger: slog.Default()})
+	queue, err := jobs.New(pool, jobs.Config{Store: st, Originals: storage, Reader: reader, Logger: slog.Default()})
 	if err != nil {
 		return err
 	}

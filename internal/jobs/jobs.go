@@ -15,6 +15,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+
+	"github.com/Ardoger/dailyworktime/internal/extract"
+	"github.com/Ardoger/dailyworktime/internal/vision"
 )
 
 const (
@@ -26,7 +29,14 @@ const (
 // Config are the collaborators of the workers.
 type Config struct {
 	// Store moves each upload through its statuses (a *store.Store).
-	Store  uploadStore
+	Store uploadStore
+	// Originals reads the uploaded images (an *os.Root on STORAGE_DIR).
+	Originals Originals
+	// Extractor finds the grid and colors; nil uses extract.GridExtractor.
+	Extractor extract.Extractor
+	// Reader reads the text with Claude. nil (no ANTHROPIC_API_KEY) leaves
+	// the text for the admin to capture in the review.
+	Reader vision.Reader
 	Logger *slog.Logger
 }
 
@@ -44,8 +54,13 @@ func New(pool *pgxpool.Pool, cfg Config) (*Client, error) {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
+	if cfg.Extractor == nil {
+		cfg.Extractor = extract.GridExtractor{}
+	}
 	workers := river.NewWorkers()
-	river.AddWorker(workers, &extractWorker{store: cfg.Store, logger: cfg.Logger})
+	river.AddWorker(workers, &extractWorker{
+		store: cfg.Store, originals: cfg.Originals, extractor: cfg.Extractor, reader: cfg.Reader, logger: cfg.Logger,
+	})
 
 	rc, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Queues:     map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: defaultWorkers}},
