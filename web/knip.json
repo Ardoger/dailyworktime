@@ -1,0 +1,6 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "entry": ["src/main.ts", "src/test.ts", "karma.conf.js"],
+  "project": ["src/**/*.ts", "karma.conf.js"],
+  "ignoreDependencies": ["@angular/compiler", "@fontsource/nunito", "tslib"]
+}

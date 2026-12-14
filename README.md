@@ -73,3 +73,13 @@ TEST_DATABASE_URL=postgres://usuario@127.0.0.1:5432/base_de_pruebas?sslmode=disa
 ```
 
 En Windows, `scripts/verify.ps1` corre la suite completa del proyecto.
+
+## CI
+
+`.github/workflows/ci.yml` corre en cada PR, en cada push a `main` y una vez por semana, con el token en solo lectura:
+
+- `go`: `go mod tidy` (falla si cambian `go.mod` o `go.sum`), build, vet, tests con PostgreSQL 17, `gosec` y `govulncheck`.
+- `web`: `npm ci`, build, tests con ChromeHeadless, `npm audit --omit=dev --audit-level=high` y `knip` (`web/knip.json`).
+- `secrets`: `gitleaks` sobre todo el historial.
+
+`.github/dependabot.yml` revisa cada semana `gomod`, `npm`, `github-actions` y `docker`.
