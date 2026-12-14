@@ -161,9 +161,9 @@ func (c *fakeClock) Advance(d time.Duration) {
 var testKey = []byte("test-session-secret-0123456789abcdef")
 
 const (
-	adminEmail    = "ana@example.org"
-	adminPassword = "una clave muy larga 42"
-	clientAddr    = "203.0.113.7:4321"
+	adminEmail  = "ana@example.org"
+	adminPhrase = "una clave muy larga 42"
+	clientAddr  = "203.0.113.7:4321"
 )
 
 type authEnv struct {
@@ -191,7 +191,7 @@ func newAuthEnv(t *testing.T, https bool, repo auth.Repo, mod func(*Deps)) *auth
 	}
 	env.svc = auth.New(env.repo, auth.WithClock(env.clock.Now))
 	var err error
-	if env.admin, err = env.svc.CreateAdmin(context.Background(), adminEmail, adminPassword); err != nil {
+	if env.admin, err = env.svc.CreateAdmin(context.Background(), adminEmail, adminPhrase); err != nil {
 		t.Fatal(err)
 	}
 	d := Deps{Logger: quietLogger, DB: fakePinger{}, HTTPS: https, Auth: env.svc, CSRFKey: testKey,
@@ -214,7 +214,7 @@ func (e *authEnv) loginFrom(remote, email, password string) *httptest.ResponseRe
 // login signs the admin in and returns the session token.
 func (e *authEnv) login() string {
 	e.t.Helper()
-	rec := e.loginFrom(clientAddr, adminEmail, adminPassword)
+	rec := e.loginFrom(clientAddr, adminEmail, adminPhrase)
 	if rec.Code != http.StatusOK {
 		e.t.Fatalf("login = %d %s", rec.Code, rec.Body.String())
 	}
@@ -257,14 +257,14 @@ func cookieOf(rec *httptest.ResponseRecorder, name string) *http.Cookie {
 
 func TestLoginSetsSecureCookies(t *testing.T) {
 	env := newAuthEnv(t, true, nil, nil)
-	rec := env.loginFrom(clientAddr, "  ANA@example.org ", adminPassword)
+	rec := env.loginFrom(clientAddr, "  ANA@example.org ", adminPhrase)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("login = %d %s", rec.Code, rec.Body.String())
 	}
 	if me := decodeBody[meResponse](t, rec); me.Role != "admin" || me.Email != adminEmail || me.ID != env.admin.ID {
 		t.Errorf("login body = %+v", me)
 	}
-	if strings.Contains(rec.Body.String(), adminPassword) || rec.Header().Get("Cache-Control") != "no-store" {
+	if strings.Contains(rec.Body.String(), adminPhrase) || rec.Header().Get("Cache-Control") != "no-store" {
 		t.Errorf("login response: %s, Cache-Control %q", rec.Body.String(), rec.Header().Get("Cache-Control"))
 	}
 
@@ -303,7 +303,7 @@ func TestLoginSetsSecureCookies(t *testing.T) {
 
 func TestDevCookieOverPlainHTTP(t *testing.T) {
 	env := newAuthEnv(t, false, nil, nil)
-	rec := env.loginFrom(clientAddr, adminEmail, adminPassword)
+	rec := env.loginFrom(clientAddr, adminEmail, adminPhrase)
 	sc := cookieOf(rec, "dwt_session")
 	if rec.Code != http.StatusOK || sc == nil || sc.Secure || !sc.HttpOnly || sc.SameSite != http.SameSiteLaxMode {
 		t.Fatalf("login = %d, cookie %+v", rec.Code, sc)
@@ -317,8 +317,8 @@ func TestLoginFailuresLookAlike(t *testing.T) {
 	env := newAuthEnv(t, true, nil, func(d *Deps) { d.LoginLimit = 1000 })
 	cases := map[string][2]string{
 		"wrong password": {adminEmail, "otra clave muy larga 1"},
-		"unknown user":   {"nadie@example.org", adminPassword},
-		"bad email":      {"' OR 1=1 --", adminPassword},
+		"unknown user":   {"nadie@example.org", adminPhrase},
+		"bad email":      {"' OR 1=1 --", adminPhrase},
 		"empty password": {adminEmail, ""},
 	}
 	var bodies []string
@@ -452,7 +452,7 @@ func TestTamperedTokenIsRejected(t *testing.T) {
 func TestLoginRotatesSession(t *testing.T) {
 	env := newAuthEnv(t, true, nil, nil)
 	first := env.login()
-	body, _ := json.Marshal(loginRequest{Email: adminEmail, Password: adminPassword})
+	body, _ := json.Marshal(loginRequest{Email: adminEmail, Password: adminPhrase})
 	req := httptest.NewRequest(http.MethodPost, "http://dwt.example/api/auth/login", bytes.NewReader(body))
 	req.RemoteAddr = clientAddr
 	req.AddCookie(&http.Cookie{Name: env.cookie, Value: first})
@@ -544,7 +544,7 @@ func TestLoginRateLimit(t *testing.T) {
 			t.Fatalf("attempt %d = %d", i+1, rec.Code)
 		}
 	}
-	rec := env.loginFrom(clientAddr, adminEmail, adminPassword)
+	rec := env.loginFrom(clientAddr, adminEmail, adminPhrase)
 	if rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("6th attempt = %d, want 429", rec.Code)
 	}
@@ -556,7 +556,7 @@ func TestLoginRateLimit(t *testing.T) {
 	}
 
 	// The same account from another IP is limited too; another account is not.
-	if got := env.loginFrom("198.51.100.20:1", adminEmail, adminPassword).Code; got != http.StatusTooManyRequests {
+	if got := env.loginFrom("198.51.100.20:1", adminEmail, adminPhrase).Code; got != http.StatusTooManyRequests {
 		t.Errorf("same account, other IP = %d, want 429", got)
 	}
 	if got := env.loginFrom("198.51.100.20:1", "otra@example.org", "clave equivocada 1").Code; got != http.StatusUnauthorized {
@@ -564,7 +564,7 @@ func TestLoginRateLimit(t *testing.T) {
 	}
 
 	env.clock.Advance(61 * time.Second)
-	if got := env.loginFrom(clientAddr, adminEmail, adminPassword).Code; got != http.StatusOK {
+	if got := env.loginFrom(clientAddr, adminEmail, adminPhrase).Code; got != http.StatusOK {
 		t.Errorf("after the window = %d, want 200", got)
 	}
 }
@@ -721,7 +721,7 @@ func TestAuthWithDatabase(t *testing.T) {
 	env := newAuthEnv(t, true, st, func(d *Deps) { d.LoginLimit = 100 })
 	ctx := context.Background()
 
-	second, err := env.svc.CreateAdmin(ctx, "beto@example.org", adminPassword)
+	second, err := env.svc.CreateAdmin(ctx, "beto@example.org", adminPhrase)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -770,17 +770,17 @@ func TestAuthWithDatabase(t *testing.T) {
 func TestLoginRehashesOldParameters(t *testing.T) {
 	repo := newFakeRepo()
 	old := auth.NewHasher(auth.Params{Memory: 8 * 1024, Time: 1, Threads: 1})
-	h, _ := old.Hash(adminPassword)
+	h, _ := old.Hash(adminPhrase)
 	a, _ := repo.CreateAdmin(context.Background(), "viejo@example.org", h)
 	svc := auth.New(repo)
-	if _, _, _, err := svc.Login(context.Background(), "viejo@example.org", adminPassword); err != nil {
+	if _, _, _, err := svc.Login(context.Background(), "viejo@example.org", adminPhrase); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := repo.AdminByID(context.Background(), a.ID)
 	if got.PasswordHash == h || !strings.HasPrefix(got.PasswordHash, "$argon2id$v=19$m=19456,t=2,p=1$") {
 		t.Errorf("hash after login = %q", got.PasswordHash)
 	}
-	if _, _, _, err := svc.Login(context.Background(), "viejo@example.org", adminPassword); err != nil {
+	if _, _, _, err := svc.Login(context.Background(), "viejo@example.org", adminPhrase); err != nil {
 		t.Errorf("login after rehash: %v", err)
 	}
 }

@@ -63,7 +63,7 @@ func (a *authAPI) login(w http.ResponseWriter, r *http.Request) {
 		} else {
 			a.logger.InfoContext(r.Context(), "login failed", "ip", ip)
 		}
-		writeError(w, http.StatusUnauthorized, msgBadCredentials)
+		writeError(w, http.StatusUnauthorized, msgLoginFailed)
 		return
 	}
 	if err != nil {
