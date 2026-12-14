@@ -195,7 +195,7 @@ func writeDayRules(ctx context.Context, tx pgx.Tx, days []DayRule) error {
 		if _, err := tx.Exec(ctx,
 			"INSERT INTO day_rules (day_of_week, entry_normal, entry_short_lunch) VALUES ($1, $2, $3) "+
 				"ON CONFLICT (day_of_week) DO UPDATE SET entry_normal = EXCLUDED.entry_normal, entry_short_lunch = EXCLUDED.entry_short_lunch",
-			d.Day, int16(d.EntryNormal), int16(d.EntryShortLunch)); err != nil {
+			d.Day, int(d.EntryNormal), int(d.EntryShortLunch)); err != nil {
 			return fmt.Errorf("write day rule %d: %w", d.Day, err)
 		}
 	}
