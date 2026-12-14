@@ -115,6 +115,17 @@ cambio queda en `audit_log`.
 - `serve` arranca los workers de River y, al apagarse, les da el tiempo restante del apagado ordenado; los que no
   terminan se reintentan en el siguiente arranque. River UI no se incluye.
 
+## Lectura con Claude (visión)
+
+- `internal/vision` envía a la API de Claude (Anthropic) **solo la imagen del horario** (completa, en base64) y un
+  prompt fijo que pide transcribir la tabla sin interpretar ni inventar. No se envían cuentas, correos, teléfonos ni
+  otros datos de la base; los nombres que aparecen son los que ya están escritos en la imagen.
+- Configuración: `ANTHROPIC_API_KEY` (obligatoria para leer) y `CLAUDE_MODEL` (por defecto `claude-opus-5-5`).
+- La respuesta es JSON con esquema (`days`, `rows` con `kind` `zone`/`employee`/`empty`, `name` y 7 `cells`, y
+  `legend`). Si Claude se niega (`refusal`), la respuesta no cumple el esquema o la imagen no es válida, el error es
+  tipado y la subida queda para revisión; un timeout o un fallo de la API se deja a los reintentos de River.
+- Ni la clave ni la imagen ni el cuerpo de la respuesta se escriben en los registros ni en los mensajes de error.
+
 ## Pruebas
 
 ```sh
@@ -126,6 +137,14 @@ al terminar, así que la base de pruebas puede ser compartida:
 
 ```sh
 TEST_DATABASE_URL=postgres://usuario@127.0.0.1:5432/base_de_pruebas?sslmode=disable go test ./...
+```
+
+Las pruebas de `internal/vision` no usan la red: un servidor falso imita la API y devuelve la respuesta grabada
+`testdata/vision/horario_ejemplo.json`. La prueba real (una llamada de pago con `testdata/horario_ejemplo.png`, que no
+está en git) solo corre con `DWT_VISION_LIVE=1` y `ANTHROPIC_API_KEY`, y compara el resultado con la grabación:
+
+```sh
+DWT_VISION_LIVE=1 ANTHROPIC_API_KEY=... go test ./internal/vision -run TestReadLive
 ```
 
 En Windows, `scripts/verify.ps1` corre la suite completa del proyecto.
