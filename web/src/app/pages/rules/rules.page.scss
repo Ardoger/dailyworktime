@@ -1,0 +1,54 @@
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: 0 1rem;
+}
+
+.narrow {
+  width: 6.5rem;
+}
+
+.color-cell {
+  white-space: nowrap;
+
+  input[type='color'] {
+    width: 2.5rem;
+    height: 2rem;
+    padding: 0;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    background: none;
+    vertical-align: middle;
+    cursor: pointer;
+
+    &:focus-visible {
+      outline: 2px solid var(--color-primary);
+      outline-offset: 2px;
+    }
+  }
+
+  code {
+    margin-left: 0.4rem;
+    font-size: 0.78rem;
+  }
+}
+
+.swatch {
+  display: inline-block;
+  width: 1.4rem;
+  height: 1.4rem;
+  margin-left: 0.4rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  vertical-align: middle;
+}
+
+.new-row td {
+  border-top: 2px solid var(--color-border);
+}
+
+.saved {
+  margin: 0 0 1rem;
+  color: var(--color-success);
+  font-weight: 600;
+}

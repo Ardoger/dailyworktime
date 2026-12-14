@@ -22,7 +22,7 @@ describe('SidebarComponent', () => {
       '/proximamente/subir',
       '/proximamente/semanas',
       '/proximamente/colaboradores',
-      '/proximamente/reglas',
+      '/admin/reglas',
     ]);
   });
 });

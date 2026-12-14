@@ -20,6 +20,13 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/home/home.page').then((m) => m.HomePage),
   },
   {
+    path: 'admin/reglas',
+    title: 'Reglas · Horarios',
+    data: { breadcrumb: 'Reglas' },
+    canActivate: [adminGuard],
+    loadComponent: () => import('./pages/rules/rules.page').then((m) => m.RulesPage),
+  },
+  {
     path: 'proximamente/:section',
     title: 'Próximamente · Horarios',
     data: { breadcrumb: 'Próximamente' },

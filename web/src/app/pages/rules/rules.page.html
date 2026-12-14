@@ -1,0 +1,251 @@
+<div class="page-header"><h1>Reglas</h1></div>
+
+<div class="alert alert-info" role="note">
+  Cambiar las reglas no altera las semanas ya publicadas: solo se aplican a lo que se procese o recalcule después.
+</div>
+
+@if (loading()) {
+  <p class="text-muted" role="status">Cargando reglas…</p>
+} @else if (loadError()) {
+  <div class="alert alert-danger" role="alert">
+    {{ loadError() }}
+    <button type="button" class="btn btn-sm" (click)="load()">Reintentar</button>
+  </div>
+} @else {
+  <ng-template #feedback let-st="st">
+    @if (st.error) {
+      <div class="alert alert-danger" role="alert">{{ st.error }}</div>
+    }
+    @if (st.saved) {
+      <p class="saved" role="status">Guardado.</p>
+    }
+  </ng-template>
+
+  <!-- Entradas por día -->
+  <section class="card" aria-labelledby="sec-days">
+    <h2 id="sec-days" class="card-title">Entradas por día</h2>
+    <p class="form-hint">Hora de entrada normal y la que aplica cuando la comida dura lo de una comida corta.</p>
+    <div class="table-scroll">
+      <table class="table table-dense">
+        <thead>
+          <tr><th scope="col">Día</th><th scope="col">Entrada normal</th><th scope="col">Con comida corta</th></tr>
+        </thead>
+        <tbody>
+          @for (d of days(); track d.day; let i = $index) {
+            <tr>
+              <th scope="row">{{ dayName(d.day) }}</th>
+              <td>
+                <input class="input" type="time" [attr.aria-label]="'Entrada normal del ' + dayName(d.day)"
+                  [value]="d.entry_normal" (input)="setDay(i, 'entry_normal', text($event))" />
+              </td>
+              <td>
+                <input class="input" type="time" [attr.aria-label]="'Entrada con comida corta del ' + dayName(d.day)"
+                  [value]="d.entry_short_lunch" (input)="setDay(i, 'entry_short_lunch', text($event))" />
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <ng-container *ngTemplateOutlet="feedback; context: { st: states().days }" />
+    <button type="button" class="btn btn-primary" [disabled]="states().days.busy" (click)="saveDays()">
+      {{ states().days.busy ? 'Guardando…' : 'Guardar entradas' }}
+    </button>
+  </section>
+
+  <!-- Comida -->
+  <section class="card" aria-labelledby="sec-lunch">
+    <h2 id="sec-lunch" class="card-title">Comida</h2>
+    <div class="grid">
+      <div class="form-field">
+        <label for="short-lunch">Comida corta (minutos)</label>
+        <input id="short-lunch" class="input" type="number" min="1" max="480" [value]="shortLunch()"
+          (input)="shortLunch.set(num($event))" />
+      </div>
+      <div class="form-field">
+        <label for="tentative-lunch">Comida tentativa (minutos)</label>
+        <input id="tentative-lunch" class="input" type="number" min="1" max="480" [value]="tentativeLunch()"
+          (input)="tentativeLunch.set(num($event))" />
+      </div>
+      <div class="form-field">
+        <label for="am-from">Horas AM desde</label>
+        <input id="am-from" class="input" type="number" min="1" max="11" [value]="amFrom()"
+          (input)="amFrom.set(num($event))" />
+      </div>
+      <div class="form-field">
+        <label for="am-to">Horas AM hasta</label>
+        <input id="am-to" class="input" type="number" min="1" max="11" [value]="amTo()" (input)="amTo.set(num($event))" />
+      </div>
+    </div>
+    <p class="form-hint">Una hora sin AM/PM dentro de ese rango se toma como mañana; fuera de él, como tarde.</p>
+    <ng-container *ngTemplateOutlet="feedback; context: { st: states().lunch }" />
+    <button type="button" class="btn btn-primary" [disabled]="states().lunch.busy" (click)="saveLunch()">
+      {{ states().lunch.busy ? 'Guardando…' : 'Guardar comida' }}
+    </button>
+  </section>
+
+  <!-- Mutadores -->
+  <section class="card" aria-labelledby="sec-mutators">
+    <h2 id="sec-mutators" class="card-title">Mutadores</h2>
+    <p class="form-hint">Cada color de la imagen es un mutador. El ajuste mueve la entrada (negativo = antes).</p>
+    <div class="table-scroll">
+      <table class="table table-dense">
+        <thead>
+          <tr>
+            <th scope="col">Código</th><th scope="col">Nombre</th><th scope="col">Color</th>
+            <th scope="col">Ajuste (min)</th><th scope="col">Activo</th><th scope="col"><span class="visually-hidden">Acciones</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (m of mutators(); track m.id) {
+            <tr>
+              <td><input class="input narrow" type="text" [attr.aria-label]="'Código del mutador ' + m.name" [value]="m.code"
+                (input)="setMutator(m.id, { code: text($event) })" /></td>
+              <td><input class="input" type="text" [attr.aria-label]="'Nombre del mutador ' + m.code" [value]="m.name"
+                (input)="setMutator(m.id, { name: text($event) })" /></td>
+              <td class="color-cell">
+                <input type="color" [attr.aria-label]="'Color del mutador ' + m.name" [value]="m.color_hex.toLowerCase()"
+                  (input)="setMutator(m.id, { color_hex: text($event).toUpperCase() })" />
+                <span class="swatch" [style.background-color]="m.color_hex" aria-hidden="true"></span>
+                <code>{{ m.color_hex }}</code>
+              </td>
+              <td><input class="input narrow" type="number" [attr.aria-label]="'Ajuste en minutos del mutador ' + m.name"
+                [value]="m.entry_offset_min" (input)="setMutator(m.id, { entry_offset_min: num($event) })" /></td>
+              <td><input type="checkbox" [attr.aria-label]="'Mutador ' + m.name + ' activo'" [checked]="m.active"
+                (change)="setMutator(m.id, { active: checked($event) })" /></td>
+              <td class="actions">
+                <button type="button" class="btn btn-sm btn-primary" [disabled]="states().mutators.busy" (click)="saveMutator(m)">Guardar</button>
+                <button type="button" class="btn btn-sm btn-danger" [disabled]="states().mutators.busy" [attr.aria-label]="'Borrar el mutador ' + m.name"
+                  (click)="deleteMutator(m)">Borrar</button>
+              </td>
+            </tr>
+          }
+          <tr class="new-row">
+            <td><input class="input narrow" type="text" aria-label="Código del mutador nuevo" placeholder="nuevo" [value]="newMutator().code"
+              (input)="setNewMutator({ code: text($event) })" /></td>
+            <td><input class="input" type="text" aria-label="Nombre del mutador nuevo" [value]="newMutator().name"
+              (input)="setNewMutator({ name: text($event) })" /></td>
+            <td class="color-cell">
+              <input type="color" aria-label="Color del mutador nuevo" [value]="newMutator().color_hex.toLowerCase()"
+                (input)="setNewMutator({ color_hex: text($event).toUpperCase() })" />
+              <span class="swatch" [style.background-color]="newMutator().color_hex" aria-hidden="true"></span>
+              <code>{{ newMutator().color_hex }}</code>
+            </td>
+            <td><input class="input narrow" type="number" aria-label="Ajuste en minutos del mutador nuevo" [value]="newMutator().entry_offset_min"
+              (input)="setNewMutator({ entry_offset_min: num($event) })" /></td>
+            <td><input type="checkbox" aria-label="Mutador nuevo activo" [checked]="newMutator().active"
+              (change)="setNewMutator({ active: checked($event) })" /></td>
+            <td class="actions">
+              <button type="button" class="btn btn-sm btn-primary" [disabled]="states().mutators.busy" (click)="createMutator()">Crear</button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <ng-container *ngTemplateOutlet="feedback; context: { st: states().mutators }" />
+  </section>
+
+  <!-- Status -->
+  <section class="card" aria-labelledby="sec-statuses">
+    <h2 id="sec-statuses" class="card-title">Status de celda</h2>
+    <p class="form-hint">D (descanso) y V (vacaciones) no se pueden borrar ni cambiar de código; desactívalos si no se usan.</p>
+    <div class="table-scroll">
+      <table class="table table-dense">
+        <thead>
+          <tr>
+            <th scope="col">Código</th><th scope="col">Nombre</th><th scope="col">Cuenta para descansos</th>
+            <th scope="col">Tiene comida</th><th scope="col">Activo</th><th scope="col"><span class="visually-hidden">Acciones</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (s of statuses(); track s.id) {
+            <tr>
+              <td><input class="input narrow" type="text" [attr.aria-label]="'Código del status ' + s.name" [value]="s.code"
+                [disabled]="isProtected(s.code)" (input)="setStatus(s.id, { code: text($event) })" /></td>
+              <td><input class="input" type="text" [attr.aria-label]="'Nombre del status ' + s.code" [value]="s.name"
+                (input)="setStatus(s.id, { name: text($event) })" /></td>
+              <td><input type="checkbox" [attr.aria-label]="'El status ' + s.name + ' cuenta para descansos'" [checked]="s.counts_as_rest"
+                (change)="setStatus(s.id, { counts_as_rest: checked($event) })" /></td>
+              <td><input type="checkbox" [attr.aria-label]="'El status ' + s.name + ' tiene comida'" [checked]="s.has_lunch"
+                (change)="setStatus(s.id, { has_lunch: checked($event) })" /></td>
+              <td><input type="checkbox" [attr.aria-label]="'Status ' + s.name + ' activo'" [checked]="s.active"
+                (change)="setStatus(s.id, { active: checked($event) })" /></td>
+              <td class="actions">
+                <button type="button" class="btn btn-sm btn-primary" [disabled]="states().statuses.busy" (click)="saveStatus(s)">Guardar</button>
+                @if (!isProtected(s.code)) {
+                  <button type="button" class="btn btn-sm btn-danger" [disabled]="states().statuses.busy" [attr.aria-label]="'Borrar el status ' + s.name"
+                    (click)="deleteStatus(s)">Borrar</button>
+                }
+              </td>
+            </tr>
+          }
+          <tr class="new-row">
+            <td><input class="input narrow" type="text" aria-label="Código del status nuevo" placeholder="nuevo" [value]="newStatus().code"
+              (input)="setNewStatus({ code: text($event) })" /></td>
+            <td><input class="input" type="text" aria-label="Nombre del status nuevo" [value]="newStatus().name"
+              (input)="setNewStatus({ name: text($event) })" /></td>
+            <td><input type="checkbox" aria-label="El status nuevo cuenta para descansos" [checked]="newStatus().counts_as_rest"
+              (change)="setNewStatus({ counts_as_rest: checked($event) })" /></td>
+            <td><input type="checkbox" aria-label="El status nuevo tiene comida" [checked]="newStatus().has_lunch"
+              (change)="setNewStatus({ has_lunch: checked($event) })" /></td>
+            <td><input type="checkbox" aria-label="Status nuevo activo" [checked]="newStatus().active"
+              (change)="setNewStatus({ active: checked($event) })" /></td>
+            <td class="actions">
+              <button type="button" class="btn btn-sm btn-primary" [disabled]="states().statuses.busy" (click)="createStatus()">Crear</button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <ng-container *ngTemplateOutlet="feedback; context: { st: states().statuses }" />
+  </section>
+
+  <!-- Límites -->
+  <section class="card" aria-labelledby="sec-limits">
+    <h2 id="sec-limits" class="card-title">Límite de descansos</h2>
+    <div class="form-field">
+      <label for="rest-limit">Global (personas con descanso por día)</label>
+      <input id="rest-limit" class="input narrow" type="number" min="0" max="100" [value]="restLimit()"
+        (input)="restLimit.set(num($event))" />
+    </div>
+    @if (zoneLimits().length) {
+      <p class="form-hint">Por zona: déjalo vacío para usar el límite global.</p>
+      <div class="grid">
+        @for (z of zoneLimits(); track z.id) {
+          <div class="form-field">
+            <label [for]="'zone-limit-' + z.id">{{ z.name }}</label>
+            <input [id]="'zone-limit-' + z.id" class="input narrow" type="number" min="0" max="100" placeholder="Global"
+              [value]="z.limit ?? ''" (input)="setZoneLimit(z.id, text($event))" />
+          </div>
+        }
+      </div>
+    }
+    <ng-container *ngTemplateOutlet="feedback; context: { st: states().limits }" />
+    <button type="button" class="btn btn-primary" [disabled]="states().limits.busy" (click)="saveLimits()">
+      {{ states().limits.busy ? 'Guardando…' : 'Guardar límites' }}
+    </button>
+  </section>
+
+  <!-- Zona horaria y corte -->
+  <section class="card" aria-labelledby="sec-time">
+    <h2 id="sec-time" class="card-title">Zona horaria y corte semanal</h2>
+    <div class="grid">
+      <div class="form-field">
+        <label for="timezone">Zona horaria</label>
+        <input id="timezone" class="input" type="text" placeholder="America/Mexico_City" [value]="timezone()"
+          (input)="timezone.set(text($event))" />
+      </div>
+      <div class="form-field">
+        <label for="cutoff">Hora de corte (domingo)</label>
+        <input id="cutoff" class="input" type="time" [value]="cutoff()" (input)="cutoff.set(text($event))" />
+      </div>
+    </div>
+    <p class="form-hint">
+      Una imagen subida el domingo a esa hora o después se asigna a la semana siguiente; antes, a la semana en curso.
+    </p>
+    <ng-container *ngTemplateOutlet="feedback; context: { st: states().time }" />
+    <button type="button" class="btn btn-primary" [disabled]="states().time.busy" (click)="saveTime()">
+      {{ states().time.busy ? 'Guardando…' : 'Guardar zona y corte' }}
+    </button>
+  </section>
+}
