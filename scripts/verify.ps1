@@ -19,6 +19,11 @@ if (-not $env:TEST_DATABASE_URL) {
 }
 if ($env:TEST_DATABASE_URL) { Write-Host '== TEST_DATABASE_URL set: integration tests run' } else { Write-Host '== TEST_DATABASE_URL not set: integration tests skip' }
 
+# Karma (ChromeHeadless) and chromedp need a Chromium browser: fall back to Edge on Windows.
+$edge = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+if (-not $env:CHROME_BIN -and (Test-Path $edge)) { $env:CHROME_BIN = $edge }
+if (-not $env:CHROMIUM_PATH -and $env:CHROME_BIN) { $env:CHROMIUM_PATH = $env:CHROME_BIN }
+
 if (Test-Path web/package.json) {
     Push-Location web
     try {
