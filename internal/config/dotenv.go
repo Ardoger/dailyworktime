@@ -66,14 +66,32 @@ func ParseDotEnv(r io.Reader) ([][2]string, error) {
 		if !ok || !keyRE.MatchString(key) {
 			return nil, fmt.Errorf("line %d: expected KEY=VALUE", n)
 		}
-		value = strings.TrimSpace(value)
-		if len(value) >= 2 && (value[0] == '"' || value[0] == '\'') && value[len(value)-1] == value[0] {
-			value = value[1 : len(value)-1]
-		}
-		out = append(out, [2]string{key, value})
+		out = append(out, [2]string{key, parseValue(value)})
 	}
 	if err := sc.Err(); err != nil {
 		return nil, fmt.Errorf("read: %w", err)
 	}
 	return out, nil
+}
+
+// parseValue unquotes a quoted value (a trailing comment after the closing
+// quote is ignored) and, for an unquoted one, drops an inline comment: a "#"
+// preceded by whitespace. A "#" glued to the value (a#b) stays part of it.
+func parseValue(raw string) string {
+	value := strings.TrimSpace(raw)
+	if value != "" && (value[0] == '"' || value[0] == '\'') {
+		if end := strings.IndexByte(value[1:], value[0]); end >= 0 {
+			rest := strings.TrimSpace(value[end+2:])
+			if rest == "" || strings.HasPrefix(rest, "#") {
+				return value[1 : end+1]
+			}
+		}
+		return value
+	}
+	for i := 0; i < len(value); i++ {
+		if value[i] == '#' && (i == 0 || value[i-1] == ' ' || value[i-1] == '\t') {
+			return strings.TrimSpace(value[:i])
+		}
+	}
+	return value
 }

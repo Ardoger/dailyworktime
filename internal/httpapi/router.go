@@ -8,7 +8,8 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
+
+	"github.com/Ardoger/dailyworktime/internal/webui"
 )
 
 // Pinger is the slice of the database pool the health check needs.
@@ -23,6 +24,9 @@ type Deps struct {
 	DB Pinger
 	// HTTPS is true when PUBLIC_URL is https: only then is HSTS sent.
 	HTTPS bool
+	// UI serves everything outside /api; nil uses the embedded build. Tests
+	// inject their own, built with webui.New(fs, nonceFrom).
+	UI http.Handler
 }
 
 // Role is who may call a route group. The zero value is not a role, so a
@@ -61,11 +65,17 @@ func NewRouter(d Deps) http.Handler {
 	}))
 
 	r := chi.NewRouter()
-	r.Use(middleware.Recoverer)
 	r.Use(securityHeaders(d.HTTPS))
+	r.Use(recoverer(d.Logger))
 	r.Use(cop.Handler)
-	r.NotFound(notFound)
-	r.MethodNotAllowed(methodNotAllowed)
+	// Everything outside /api is the SPA; its handler answers the file,
+	// index.html or 404. /api/* is registered below and keeps JSON errors.
+	ui := d.UI
+	if ui == nil {
+		ui = webui.Handler(nonceFrom)
+	}
+	r.NotFound(ui.ServeHTTP)
+	r.MethodNotAllowed(ui.ServeHTTP)
 
 	r.Route("/api", func(api chi.Router) {
 		api.Use(noStore)
@@ -73,7 +83,7 @@ func NewRouter(d Deps) http.Handler {
 		api.MethodNotAllowed(methodNotAllowed)
 
 		group(api, "", RolePublic, func(r chi.Router) {
-			r.Get("/health", health(d.DB))
+			r.Get("/health", health(d.DB, d.Logger))
 		})
 		group(api, "/admin", RoleAdmin, nil)
 		group(api, "/me", RoleEmployee, nil)

@@ -17,15 +17,18 @@ import (
 // command is one subcommand; args excludes its name.
 type command struct {
 	usage string
-	run   func(ctx context.Context, cfg config.Config, args []string, stdout io.Writer) error
+	// needsConfig loads .env and validates the configuration before run;
+	// version does not need it.
+	needsConfig bool
+	run         func(ctx context.Context, cfg config.Config, args []string, stdout io.Writer) error
 }
 
 // commands is the dispatcher table. The admin subcommand (create and list
 // admins) arrives in F1.
 var commands = map[string]command{
-	"serve":   {"serve                   start the HTTP server", runServe},
-	"migrate": {"migrate up|status       apply or list the database migrations", runMigrate},
-	"version": {"version                 print the version", runVersion},
+	"serve":   {"serve                   start the HTTP server", true, runServe},
+	"migrate": {"migrate up|status       apply or list the database migrations", true, runMigrate},
+	"version": {"version                 print the version", false, runVersion},
 }
 
 func main() {
@@ -48,15 +51,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	// .env is optional and never overrides variables already set.
-	if err := config.LoadDotEnv(".env"); err != nil {
-		slog.Error("load .env", "error", err)
-		return 1
-	}
-	cfg, err := config.Load()
-	if err != nil {
-		slog.Error("invalid configuration", "error", err)
-		return 1
+	var cfg config.Config
+	if cmd.needsConfig {
+		// .env is optional and never overrides variables already set.
+		if err := config.LoadDotEnv(".env"); err != nil {
+			slog.Error("load .env", "error", err)
+			return 1
+		}
+		var err error
+		if cfg, err = config.Load(); err != nil {
+			slog.Error("invalid configuration", "error", err)
+			return 1
+		}
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

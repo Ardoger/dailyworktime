@@ -6,6 +6,17 @@ import (
 	"testing"
 )
 
+func TestVersionIgnoresInvalidConfig(t *testing.T) {
+	t.Setenv("SMTP_PORT", "not-a-port")
+	var out, errOut bytes.Buffer
+	if code := run([]string{"version"}, &out, &errOut); code != 0 {
+		t.Errorf("version with invalid config = %d (stderr %q)", code, errOut.String())
+	}
+	if code := run([]string{"migrate", "status"}, &out, &errOut); code != 1 {
+		t.Errorf("migrate with invalid config = %d, want 1", code)
+	}
+}
+
 func TestRunDispatch(t *testing.T) {
 	var out, errOut bytes.Buffer
 	if code := run([]string{"version"}, &out, &errOut); code != 0 || !strings.HasPrefix(out.String(), "dailyworktime ") {

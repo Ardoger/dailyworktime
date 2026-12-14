@@ -123,12 +123,12 @@ func TestSecretsAreHidden(t *testing.T) {
 }
 
 func TestParseDotEnv(t *testing.T) {
-	in := "\xef\xbb\xbf# comment\n\nA=1\nexport B = two words \nC=\"quoted # value\"\nD='single'\nE=\nF=a=b\n"
+	in := "\xef\xbb\xbf# comment\n\nA=1\nexport B = two words \nC=\"quoted # value\"\nD='single'\nE=\nF=a=b\nG=x#y\nH=v # inline\nI=\"q\" # c\nJ=# only comment\n"
 	got, err := config.ParseDotEnv(strings.NewReader(in))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := [][2]string{{"A", "1"}, {"B", "two words"}, {"C", "quoted # value"}, {"D", "single"}, {"E", ""}, {"F", "a=b"}}
+	want := [][2]string{{"A", "1"}, {"B", "two words"}, {"C", "quoted # value"}, {"D", "single"}, {"E", ""}, {"F", "a=b"}, {"G", "x#y"}, {"H", "v"}, {"I", "q"}, {"J", ""}}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("ParseDotEnv() = %v, want %v", got, want)
 	}

@@ -21,6 +21,7 @@
         "build": {
           "builder": "@angular/build:application",
           "options": {
+            "deleteOutputPath": false,
             "outputPath": {
               "base": "../internal/webui/dist",
               "browser": "browser"

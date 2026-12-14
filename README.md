@@ -21,6 +21,14 @@ directorio actual y nunca sobrescribe variables de entorno ya definidas. No lo s
 docker compose --env-file .env -f deploy/docker-compose.dev.yml up -d
 ```
 
+Otros comandos (todos llevan `--env-file .env`; sin él fallan por las variables obligatorias):
+
+```sh
+docker compose --env-file .env -f deploy/docker-compose.dev.yml logs -f
+docker compose --env-file .env -f deploy/docker-compose.dev.yml exec postgres psql -U postgres
+docker compose --env-file .env -f deploy/docker-compose.dev.yml stop
+```
+
 Escucha solo en `127.0.0.1:5442`. En el primer arranque crea dos roles:
 
 - `dwt_migrate`: dueño del esquema; aplica las migraciones.
