@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"net/url"
 	"os"
 	"strconv"
@@ -41,13 +42,16 @@ type Config struct {
 	SMTPPassword       string
 	SMTPFrom           string
 	ChromiumPath       string
+	// TrustedProxies are the reverse proxies (IPs or CIDRs of TRUSTED_PROXY)
+	// whose X-Forwarded-For is believed; empty uses RemoteAddr only.
+	TrustedProxies []netip.Prefix
 }
 
 // Keys lists every variable Load reads.
 var Keys = []string{
 	"DATABASE_URL", "MIGRATE_DATABASE_URL", "HTTP_ADDR", "PUBLIC_URL", "STORAGE_DIR", "SESSION_SECRET",
 	"ANTHROPIC_API_KEY", "CLAUDE_MODEL", "TELEGRAM_BOT_TOKEN",
-	"SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM", "CHROMIUM_PATH",
+	"SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM", "CHROMIUM_PATH", "TRUSTED_PROXY",
 }
 
 // Load reads the configuration from the process environment.
@@ -95,7 +99,32 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 			errs = append(errs, err)
 		}
 	}
+	if c.TrustedProxies, err = parseProxies(get("TRUSTED_PROXY", "")); err != nil {
+		errs = append(errs, err)
+	}
 	return c, errors.Join(errs...)
+}
+
+// parseProxies reads a comma-separated list of IPs or CIDRs.
+func parseProxies(s string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for item := range strings.SplitSeq(s, ",") {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
+		if p, err := netip.ParsePrefix(item); err == nil {
+			out = append(out, p.Masked())
+			continue
+		}
+		a, err := netip.ParseAddr(item)
+		if err != nil {
+			return nil, errors.New("TRUSTED_PROXY must be a comma-separated list of IPs or CIDRs")
+		}
+		a = a.Unmap()
+		out = append(out, netip.PrefixFrom(a, a.BitLen()))
+	}
+	return out, nil
 }
 
 func checkPublicURL(s string) error {
@@ -118,6 +147,9 @@ func (c Config) ValidateServe() error {
 	}
 	if c.PublicURL == "" {
 		errs = append(errs, errors.New("PUBLIC_URL is required"))
+	}
+	if c.SessionSecret == "" {
+		errs = append(errs, fmt.Errorf("SESSION_SECRET is required (at least %d random characters)", minSessionSecretLen))
 	}
 	return errors.Join(errs...)
 }
@@ -152,6 +184,7 @@ func (c Config) LogValue() slog.Value {
 		slog.String("SMTP_PASSWORD", redact(c.SMTPPassword)),
 		slog.String("SMTP_FROM", c.SMTPFrom),
 		slog.String("CHROMIUM_PATH", c.ChromiumPath),
+		slog.String("TRUSTED_PROXY", proxiesString(c.TrustedProxies)),
 	)
 }
 
@@ -171,6 +204,14 @@ func (c Config) String() string {
 
 // GoString keeps %#v from bypassing String.
 func (c Config) GoString() string { return "config.Config{" + c.String() + "}" }
+
+func proxiesString(ps []netip.Prefix) string {
+	parts := make([]string, len(ps))
+	for i, p := range ps {
+		parts[i] = p.String()
+	}
+	return strings.Join(parts, ",")
+}
 
 func redact(s string) string {
 	if s == "" {

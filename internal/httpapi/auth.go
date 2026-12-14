@@ -1,0 +1,119 @@
+package httpapi
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/Ardoger/dailyworktime/internal/auth"
+	"github.com/Ardoger/dailyworktime/internal/store"
+)
+
+// loginMaxBody bounds the login request: an email and a password.
+const loginMaxBody = 4 << 10
+
+// authAPI serves /api/auth.
+type authAPI struct {
+	*sessions
+	loginByIP      *limiter
+	loginByAccount *limiter
+}
+
+type loginRequest struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+// meResponse describes the signed-in caller.
+type meResponse struct {
+	Role  string `json:"role"`
+	ID    int64  `json:"id"`
+	Email string `json:"email,omitempty"`
+}
+
+// login answers the same 401 for an unknown email and a wrong password; the
+// service spends the same hashing work on both. Attempts are limited per IP
+// and per account. A session the caller already had is closed: login always
+// starts a new token.
+func (a *authAPI) login(w http.ResponseWriter, r *http.Request) {
+	ip := clientIPFrom(r)
+	if ok, retry := a.loginByIP.allow(ip); !ok {
+		a.logger.WarnContext(r.Context(), "login rate limit by IP", "ip", ip)
+		tooManyRequests(w, retry)
+		return
+	}
+	var req loginRequest
+	if !decodeJSONLimit(w, r, &req, loginMaxBody) {
+		return
+	}
+	account := strings.ToLower(strings.TrimSpace(req.Email))
+	if len(account) > 254 {
+		account = account[:254]
+	}
+	if ok, retry := a.loginByAccount.allow(account); !ok {
+		a.logger.WarnContext(r.Context(), "login rate limit by account", "ip", ip)
+		tooManyRequests(w, retry)
+		return
+	}
+
+	token, sess, admin, err := a.svc.Login(r.Context(), req.Email, req.Password)
+	if errors.Is(err, auth.ErrInvalidCredentials) {
+		if err != auth.ErrInvalidCredentials { // joined with an internal cause (a corrupt stored hash)
+			a.logger.WarnContext(r.Context(), "login failed with an internal cause", "ip", ip, "error", err)
+		} else {
+			a.logger.InfoContext(r.Context(), "login failed", "ip", ip)
+		}
+		writeError(w, http.StatusUnauthorized, msgLoginFailed)
+		return
+	}
+	if err != nil {
+		writeInternalError(w, r, err)
+		return
+	}
+	if prev, ok := sessionFrom(r); ok {
+		if err := a.svc.Revoke(r.Context(), prev.ID); err != nil {
+			a.logger.WarnContext(r.Context(), "revoke previous session", "error", err)
+		}
+	}
+	a.setCookies(w, token, sess)
+	a.logger.InfoContext(r.Context(), "admin signed in", "admin_id", admin.ID, "ip", ip)
+	writeJSON(w, http.StatusOK, meResponse{Role: store.SubjectAdmin, ID: admin.ID, Email: admin.Email})
+}
+
+// logout deletes the session on the server and clears the cookies.
+func (a *authAPI) logout(w http.ResponseWriter, r *http.Request) {
+	if sess, ok := sessionFrom(r); ok {
+		if err := a.svc.Revoke(r.Context(), sess.ID); err != nil {
+			writeInternalError(w, r, err)
+			return
+		}
+	}
+	a.clearCookies(w)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// me describes the session of the caller, or answers 401.
+func (a *authAPI) me(w http.ResponseWriter, r *http.Request) {
+	sess, ok := sessionFrom(r)
+	if !ok {
+		writeError(w, http.StatusUnauthorized, msgUnauthorized)
+		return
+	}
+	if sess.Subject != store.SubjectAdmin {
+		writeJSON(w, http.StatusOK, meResponse{Role: sess.Subject, ID: sess.SubjectID})
+		return
+	}
+	admin, err := a.svc.Admin(r.Context(), sess.SubjectID)
+	if errors.Is(err, store.ErrNotFound) {
+		// The admin was deleted: the session is worthless.
+		_ = a.svc.Revoke(r.Context(), sess.ID)
+		a.clearCookies(w)
+		writeError(w, http.StatusUnauthorized, msgUnauthorized)
+		return
+	}
+	if err != nil {
+		writeInternalError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, meResponse{Role: store.SubjectAdmin, ID: admin.ID, Email: admin.Email})
+}

@@ -30,4 +30,12 @@ export class ApiService {
   post<T>(path: string, body: unknown): Observable<T> {
     return this.http.post<T>(`${API_BASE}${path}`, body).pipe(catchError((e: unknown) => throwError(() => toApiError(e))));
   }
+
+  put<T>(path: string, body: unknown): Observable<T> {
+    return this.http.put<T>(`${API_BASE}${path}`, body).pipe(catchError((e: unknown) => throwError(() => toApiError(e))));
+  }
+
+  delete<T = void>(path: string): Observable<T> {
+    return this.http.delete<T>(`${API_BASE}${path}`).pipe(catchError((e: unknown) => throwError(() => toApiError(e))));
+  }
 }

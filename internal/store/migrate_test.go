@@ -99,11 +99,12 @@ func TestMigrateInOwnSchema(t *testing.T) {
 		t.Fatalf("settings table not in the test schema: %v", err)
 	}
 
-	if _, err := pool.Exec(ctx, "INSERT INTO settings (key, value) VALUES ($1, $2)", "timezone", `"America/Mexico_City"`); err != nil {
+	// The default timezone is seeded by Migrate; a probe key checks writes.
+	if _, err := pool.Exec(ctx, "INSERT INTO settings (key, value) VALUES ($1, $2)", "probe", `"America/Mexico_City"`); err != nil {
 		t.Fatalf("insert setting: %v", err)
 	}
 	var got string
-	if err := pool.QueryRow(ctx, "SELECT value #>> '{}' FROM settings WHERE key = $1", "timezone").Scan(&got); err != nil || got != "America/Mexico_City" {
+	if err := pool.QueryRow(ctx, "SELECT value #>> '{}' FROM settings WHERE key = $1", "probe").Scan(&got); err != nil || got != "America/Mexico_City" {
 		t.Errorf("setting = %q, %v", got, err)
 	}
 }

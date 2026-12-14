@@ -26,7 +26,7 @@ export class SidebarComponent {
     { path: '/proximamente/subir', label: 'Subir', icon: 'simple-icon-cloud-upload' },
     { path: '/proximamente/semanas', label: 'Semanas', icon: 'simple-icon-calendar' },
     { path: '/proximamente/colaboradores', label: 'Colaboradores', icon: 'simple-icon-people' },
-    { path: '/proximamente/reglas', label: 'Reglas', icon: 'simple-icon-settings' },
+    { path: '/admin/reglas', label: 'Reglas', icon: 'simple-icon-settings' },
   ];
 
   /** Labels are hidden only on the desktop collapsed rail; the drawer always shows them. */

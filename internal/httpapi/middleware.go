@@ -11,7 +11,11 @@ import (
 
 type ctxKey int
 
-const nonceKey ctxKey = iota
+const (
+	nonceKey ctxKey = iota
+	clientIPKey
+	sessionKey
+)
 
 // cspTemplate is the Content-Security-Policy; %N is replaced by the nonce of
 // each request.

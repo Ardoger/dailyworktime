@@ -1,0 +1,72 @@
+import { Injectable, computed, inject, signal } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+
+import { toApiError } from '../api/api-error';
+import { ApiService } from '../api/api.service';
+
+/** The caller as GET /api/auth/me describes it. */
+interface Me {
+  role: 'admin' | 'employee';
+  id: number;
+  email?: string;
+}
+
+/**
+ * The signed-in user. The session itself is an HttpOnly cookie the app never sees; this service only mirrors what the
+ * server says. Access decisions are the server's: the guard built on it is a convenience.
+ */
+@Injectable({ providedIn: 'root' })
+export class SessionService {
+  private readonly api = inject(ApiService);
+  /** undefined = not asked yet, null = no session. */
+  private readonly state = signal<Me | null | undefined>(undefined);
+  private pending: Promise<Me | null> | undefined;
+
+  readonly me = this.state.asReadonly();
+  readonly isAdmin = computed(() => this.state()?.role === 'admin');
+
+  /** Asks the server for the session once; later calls reuse the answer unless force is set. */
+  load(force = false): Promise<Me | null> {
+    const known = this.state();
+    if (!force && known !== undefined) {
+      return Promise.resolve(known);
+    }
+    this.pending ??= firstValueFrom(this.api.get<Me>('/auth/me'))
+      .then(
+        (me) => {
+          this.state.set(me);
+          return me;
+        },
+        (err: unknown) => {
+          // 401 means "no session"; any other failure is not cached so a later call asks again.
+          if (toApiError(err).status === 401) {
+            this.state.set(null);
+          }
+          return null;
+        },
+      )
+      .finally(() => (this.pending = undefined));
+    return this.pending;
+  }
+
+  /** Signs an admin in; rejects with an ApiError (401 invalid credentials, 429 too many attempts). */
+  async login(email: string, password: string): Promise<Me> {
+    const me = await firstValueFrom(this.api.post<Me>('/auth/login', { email, password }));
+    this.state.set(me);
+    return me;
+  }
+
+  /** Ends the session on the server; locally it is gone even if the call fails. */
+  async logout(): Promise<void> {
+    try {
+      await firstValueFrom(this.api.post<null>('/auth/logout', {}));
+    } finally {
+      this.state.set(null);
+    }
+  }
+
+  /** Forgets the session after the server answered 401. */
+  clear(): void {
+    this.state.set(null);
+  }
+}

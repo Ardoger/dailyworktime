@@ -31,9 +31,10 @@ func withProvider(pool *pgxpool.Pool, fn func(*goose.Provider) error) error {
 	return fn(provider)
 }
 
-// Migrate applies the pending embedded migrations.
+// Migrate applies the pending embedded migrations and then seeds the default
+// rules (once; see SeedDefaults).
 func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
-	return withProvider(pool, func(p *goose.Provider) error {
+	err := withProvider(pool, func(p *goose.Provider) error {
 		results, err := p.Up(ctx)
 		if err != nil {
 			return fmt.Errorf("apply migrations: %w", err)
@@ -43,6 +44,13 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	if err := New(pool).SeedDefaults(ctx); err != nil {
+		return fmt.Errorf("seed default rules: %w", err)
+	}
+	return nil
 }
 
 // Status lists every embedded migration in version order.
