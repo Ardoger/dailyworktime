@@ -1,8 +1,8 @@
 import { HttpErrorResponse } from '@angular/common/http';
 
-/** The {"error": {...}} body the Go API answers with. */
+/** The error body of the Go API: {"error": "message"}, or {"error": {code, message}}. */
 interface ApiErrorBody {
-  error?: { code?: string; message?: string };
+  error?: string | { code?: string; message?: string };
 }
 
 /** The error type of ApiService: every failed call surfaces as one of these. */
@@ -26,7 +26,8 @@ export function toApiError(err: unknown): ApiError {
     return new ApiError(-1, 'Error inesperado.');
   }
   const body = err.error as ApiErrorBody | null;
-  const code = body?.error?.code;
+  const detail = typeof body?.error === 'string' ? { message: body.error, code: undefined } : body?.error;
+  const code = detail?.code;
   switch (err.status) {
     case 0:
       return new ApiError(0, 'No se puede conectar con el servidor.', code);
@@ -36,8 +37,10 @@ export function toApiError(err: unknown): ApiError {
       return new ApiError(403, 'No tienes permiso para esta operación.', code);
     case 404:
       return new ApiError(404, 'No encontrado.', code);
+    case 429:
+      return new ApiError(429, 'Demasiadas solicitudes. Espera un momento y vuelve a intentarlo.', code);
   }
-  const message = body?.error?.message;
+  const message = detail?.message;
   return new ApiError(err.status, message ? `Error ${err.status}: ${message}` : `Error ${err.status} del servidor.`, code);
 }
 

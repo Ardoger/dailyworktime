@@ -23,4 +23,11 @@
   >
     <i [class]="theme.theme() === 'dark' ? 'simple-icon-bulb' : 'simple-icon-star'" aria-hidden="true"></i>
   </button>
+
+  @if (session.me(); as me) {
+    <span class="user text-muted">{{ me.email }}</span>
+    <button type="button" class="btn btn-sm" (click)="logout()">
+      <i class="simple-icon-logout" aria-hidden="true"></i> Salir
+    </button>
+  }
 </header>

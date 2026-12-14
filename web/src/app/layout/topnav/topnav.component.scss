@@ -44,9 +44,17 @@
   flex: 1 1 auto;
 }
 
+.user {
+  font-size: 0.85rem;
+}
+
 @media (max-width: 767.98px) {
   .topnav {
     gap: 0.5rem;
     padding: 0 0.75rem;
+  }
+
+  .user {
+    display: none;
   }
 }

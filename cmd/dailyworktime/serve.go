@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/Ardoger/dailyworktime/internal/auth"
 	"github.com/Ardoger/dailyworktime/internal/config"
 	"github.com/Ardoger/dailyworktime/internal/httpapi"
 	"github.com/Ardoger/dailyworktime/internal/store"
@@ -36,9 +37,17 @@ func runServe(ctx context.Context, cfg config.Config, args []string, _ io.Writer
 		slog.WarnContext(ctx, "database unreachable at startup", "error", err)
 	}
 
+	handler := httpapi.NewRouter(httpapi.Deps{
+		Logger:         slog.Default(),
+		DB:             pool,
+		HTTPS:          cfg.HTTPS(),
+		Auth:           auth.New(store.New(pool)),
+		CSRFKey:        []byte(cfg.SessionSecret),
+		TrustedProxies: cfg.TrustedProxies,
+	})
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewRouter(httpapi.Deps{Logger: slog.Default(), DB: pool, HTTPS: cfg.HTTPS()}),
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,

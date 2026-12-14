@@ -1,7 +1,7 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema.json",
   "ignore": ["src/app/shared/stat-card/stat-card.component.ts"],
-  "ignoreDependencies": ["@angular/forms", "@fontsource/nunito"],
+  "ignoreDependencies": ["@fontsource/nunito"],
   "ignoreIssues": {
     "src/app/core/api/api-error.ts": ["exports"],
     "src/app/core/api/api.service.ts": ["exports", "types"],

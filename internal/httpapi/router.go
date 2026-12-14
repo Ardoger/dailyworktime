@@ -6,11 +6,18 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/netip"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/Ardoger/dailyworktime/internal/auth"
+	"github.com/Ardoger/dailyworktime/internal/store"
 	"github.com/Ardoger/dailyworktime/internal/webui"
 )
+
+// minCSRFKeyLen matches the minimum length of SESSION_SECRET.
+const minCSRFKeyLen = 32
 
 // Pinger is the slice of the database pool the health check needs.
 type Pinger interface {
@@ -27,6 +34,18 @@ type Deps struct {
 	// UI serves everything outside /api; nil uses the embedded build. Tests
 	// inject their own, built with webui.New(fs, nonceFrom).
 	UI http.Handler
+	// Auth signs admins in and validates sessions. nil leaves every caller
+	// anonymous: /api/auth is not registered and protected groups answer 401.
+	Auth *auth.Service
+	// CSRFKey signs the XSRF-TOKEN of each session (SESSION_SECRET); required
+	// with Auth.
+	CSRFKey []byte
+	// TrustedProxies may set X-Forwarded-For (TRUSTED_PROXY).
+	TrustedProxies []netip.Prefix
+	// APILimit and LoginLimit are requests per minute; 0 uses the defaults.
+	APILimit, LoginLimit int
+	// Now is the clock of the rate limits; nil uses time.Now.
+	Now func() time.Time
 }
 
 // Role is who may call a route group. The zero value is not a role, so a
@@ -64,9 +83,36 @@ func NewRouter(d Deps) http.Handler {
 		writeError(w, http.StatusForbidden, msgCrossOrigin)
 	}))
 
+	now := d.Now
+	if now == nil {
+		now = time.Now
+	}
+	limit := func(n, def int) int {
+		if n > 0 {
+			return n
+		}
+		return def
+	}
+	var authAPIs *authAPI
+	if d.Auth != nil {
+		if len(d.CSRFKey) < minCSRFKeyLen {
+			panic(fmt.Sprintf("httpapi: CSRFKey must have at least %d bytes", minCSRFKeyLen))
+		}
+		loginLimit := limit(d.LoginLimit, DefaultLoginLimit)
+		authAPIs = &authAPI{
+			sessions:       &sessions{svc: d.Auth, csrfKey: d.CSRFKey, secure: d.HTTPS, logger: d.Logger},
+			loginByIP:      newLimiter(loginLimit, time.Minute, now),
+			loginByAccount: newLimiter(loginLimit, time.Minute, now),
+		}
+	}
+
 	r := chi.NewRouter()
 	r.Use(securityHeaders(d.HTTPS))
 	r.Use(recoverer(d.Logger))
+	r.Use(withClientIP(d.TrustedProxies))
+	// CSRF layer 2: state-changing requests from another site are refused
+	// (Sec-Fetch-Site / Origin). Layer 1 is SameSite=Lax, layer 3 the
+	// X-XSRF-TOKEN check below.
 	r.Use(cop.Handler)
 	// Everything outside /api is the SPA; its handler answers the file,
 	// index.html or 404. /api/* is registered below and keeps JSON errors.
@@ -79,11 +125,20 @@ func NewRouter(d Deps) http.Handler {
 
 	r.Route("/api", func(api chi.Router) {
 		api.Use(noStore)
+		api.Use(limitByIP(newLimiter(limit(d.APILimit, DefaultAPILimit), time.Minute, now)))
+		if authAPIs != nil {
+			api.Use(authAPIs.load, authAPIs.csrf)
+		}
 		api.NotFound(notFound)
 		api.MethodNotAllowed(methodNotAllowed)
 
 		group(api, "", RolePublic, func(r chi.Router) {
 			r.Get("/health", health(d.DB, d.Logger))
+			if authAPIs != nil {
+				r.Post("/auth/login", authAPIs.login)
+				r.Post("/auth/logout", authAPIs.logout)
+				r.Get("/auth/me", authAPIs.me)
+			}
 		})
 		group(api, "/admin", RoleAdmin, nil)
 		group(api, "/me", RoleEmployee, nil)
@@ -118,15 +173,28 @@ func group(r chi.Router, prefix string, role Role, routes func(chi.Router)) {
 	r.Route(prefix, register)
 }
 
-// requireRole lets through only callers with role. Until sessions exist (F1)
-// nobody has a role other than public, so admin and employee groups answer 401.
+// requireRole lets through only callers whose session has role: no session
+// answers 401 and a session of another role 403. The decision uses only the
+// server-side session, never data sent by the client.
 func requireRole(role Role) func(http.Handler) http.Handler {
 	if role == RolePublic {
 		return func(next http.Handler) http.Handler { return next }
 	}
-	return func(http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			writeError(w, http.StatusUnauthorized, msgUnauthorized)
+	subject := store.SubjectAdmin
+	if role == RoleEmployee {
+		subject = store.SubjectEmployee
+	}
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			sess, ok := sessionFrom(r)
+			switch {
+			case !ok:
+				writeError(w, http.StatusUnauthorized, msgUnauthorized)
+			case sess.Subject != subject:
+				writeError(w, http.StatusForbidden, msgForbidden)
+			default:
+				next.ServeHTTP(w, r)
+			}
 		})
 	}
 }

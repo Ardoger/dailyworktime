@@ -36,15 +36,17 @@ func TestValidateServeRequires(t *testing.T) {
 	if err == nil {
 		t.Fatal("empty config passed ValidateServe")
 	}
-	for _, key := range []string{"DATABASE_URL", "PUBLIC_URL"} {
+	for _, key := range []string{"DATABASE_URL", "PUBLIC_URL", "SESSION_SECRET"} {
 		if !strings.Contains(err.Error(), key) {
 			t.Errorf("error %q does not name %s", err, key)
 		}
 	}
 
+	longValue := strings.Repeat("k", 32)
 	c, err = config.FromLookup(lookup(map[string]string{
-		"DATABASE_URL": "postgres://dwt_app@127.0.0.1:5442/dailyworktime",
-		"PUBLIC_URL":   "http://localhost:8080/",
+		"DATABASE_URL":   "postgres://dwt_app@127.0.0.1:5442/dailyworktime",
+		"PUBLIC_URL":     "http://localhost:8080/",
+		"SESSION_SECRET": longValue,
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -65,10 +67,29 @@ func TestInvalidValues(t *testing.T) {
 		"scheme":     {"PUBLIC_URL": "ftp://example.org"},
 		"relative":   {"PUBLIC_URL": "example.org"},
 		"userinfo":   {"PUBLIC_URL": "https://u:p@example.org"},
+		"proxy":      {"TRUSTED_PROXY": "caddy"},
+		"proxy cidr": {"TRUSTED_PROXY": "10.0.0.0/40"},
 	} {
 		if _, err := config.FromLookup(lookup(env)); err == nil {
 			t.Errorf("%s: %v accepted", name, env)
 		}
+	}
+}
+
+func TestTrustedProxies(t *testing.T) {
+	c, err := config.FromLookup(lookup(map[string]string{"TRUSTED_PROXY": " 172.18.0.5 , 10.1.2.3/8,::ffff:192.0.2.1"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := fmt.Sprint(c.TrustedProxies)
+	if got != "[172.18.0.5/32 10.0.0.0/8 192.0.2.1/32]" {
+		t.Errorf("TrustedProxies = %s", got)
+	}
+	if !strings.Contains(c.String(), "TRUSTED_PROXY=172.18.0.5/32,10.0.0.0/8,192.0.2.1/32") {
+		t.Errorf("String() = %s", c.String())
+	}
+	if c, _ := config.FromLookup(lookup(nil)); len(c.TrustedProxies) != 0 {
+		t.Errorf("default TrustedProxies = %v", c.TrustedProxies)
 	}
 }
 

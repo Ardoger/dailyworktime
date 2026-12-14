@@ -23,11 +23,11 @@ type command struct {
 	run         func(ctx context.Context, cfg config.Config, args []string, stdout io.Writer) error
 }
 
-// commands is the dispatcher table. The admin subcommand (create and list
-// admins) arrives in F1.
+// commands is the dispatcher table.
 var commands = map[string]command{
 	"serve":   {"serve                   start the HTTP server", true, runServe},
 	"migrate": {"migrate up|status       apply or list the database migrations", true, runMigrate},
+	"admin":   {"admin create|list|reset-password [--email X]  manage admins (password from stdin)", true, runAdmin},
 	"version": {"version                 print the version", false, runVersion},
 }
 

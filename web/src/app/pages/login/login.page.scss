@@ -1,0 +1,32 @@
+.login {
+  display: grid;
+  place-items: center;
+  min-height: calc(100vh - 4rem);
+}
+
+.login-card {
+  width: 100%;
+  max-width: 24rem;
+}
+
+h1 {
+  margin: 0 0 0.25rem;
+  font-size: 1.6rem;
+}
+
+.input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.submit {
+  width: 100%;
+}
+
+.telegram {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  text-align: center;
+}
