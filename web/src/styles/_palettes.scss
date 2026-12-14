@@ -1,0 +1,196 @@
+// Vien palettes: the values of the 20 Vien themes (vien.light.* / vien.dark.*), one map per
+// palette and mode. Only data lives here; _tokens.scss turns it into CSS variables.
+@use 'sass:map';
+
+$default-palette: bluenavy;
+
+// Values shared by every palette of a mode (separators, text greys, shadow depths).
+$mode-base: (
+  light: (
+    separator-color-light: #f3f3f3,
+    separator-color: #d7d7d7,
+    background-color: #f8f8f8,
+    foreground-color: #ffffff,
+    input-background: #ffffff,
+    button-text-color: #ffffff,
+    primary-color: #3a3a3a,
+    secondary-color: #8f8f8f,
+    muted-color: #909090,
+    shadow-offsets-top: 1 3 10 14 19,
+    shadow-blurs-top: 1.5 5 10 14 19,
+    shadow-opacities-top: 0.04 0.1 0.19 0.25 0.3,
+    shadow-offsets-bottom: 1 3 6 10 15,
+    shadow-blurs-bottom: 3 6 6 5 6,
+    shadow-opacities-bottom: 0.04 0.1 0.2 0.22 0.22,
+  ),
+  dark: (
+    separator-color-light: #313131,
+    separator-color: #424242,
+    background-color: #18191b,
+    foreground-color: #1e2022,
+    input-background: #232223,
+    button-text-color: #d0d0d0,
+    primary-color: #8f8f8f,
+    secondary-color: #707070,
+    muted-color: #696969,
+    shadow-offsets-top: 1 3 10 14 19,
+    shadow-blurs-top: 2 6 10 14 19,
+    shadow-opacities-top: 0.1 0.3 0.6 0.7 0.8,
+    shadow-offsets-bottom: 1 3 6 10 15,
+    shadow-blurs-bottom: 3 6 6 5 6,
+    shadow-opacities-bottom: 0.1 0.3 0.6 0.7 0.8,
+  ),
+);
+
+// Palette-specific values per mode (theme colors, gradients and, in dark, the tinted background).
+$palette-values: (
+  bluenavy: (
+    light: (
+      theme-color-1: #00365a, theme-color-2: #184f90, theme-color-3: #8a9fb4,
+      theme-color-4: #2c4d6e, theme-color-5: #245794, theme-color-6: #6a7b8d,
+      gradient-color-1: #015994, gradient-color-2: #00365a, gradient-color-3: #00538a,
+    ),
+    dark: (
+      background-color: #18191b, foreground-color: #1e2022,
+      theme-color-1: #236591, theme-color-2: #1d477a, theme-color-3: #637383,
+      theme-color-4: #385068, theme-color-5: #2e5585, theme-color-6: #4d5f72,
+      gradient-color-1: #256b99, gradient-color-2: #18557e, gradient-color-3: #216491,
+    ),
+  ),
+  blueolympic: (
+    light: (
+      theme-color-1: #008ecc, theme-color-2: #73c2fb, theme-color-3: #95c8d9,
+      theme-color-4: #2780a7, theme-color-5: #6fa4cb, theme-color-6: #8aaab4,
+      gradient-color-1: #39addf, gradient-color-2: #008ecc, gradient-color-3: #2e98c5,
+    ),
+    dark: (
+      background-color: #18191b, foreground-color: #1e2022,
+      theme-color-1: #3e83a1, theme-color-2: #304d72, theme-color-3: #637383,
+      theme-color-4: #405264, theme-color-5: #426188, theme-color-6: #4d5f72,
+      gradient-color-1: #509ab9, gradient-color-2: #3a7a96, gradient-color-3: #4386a3,
+    ),
+  ),
+  blueyale: (
+    light: (
+      theme-color-1: #145388, theme-color-2: #2a93d5, theme-color-3: #6c90a1,
+      theme-color-4: #365573, theme-color-5: #47799a, theme-color-6: #8e9599,
+      gradient-color-1: #1f5c8d, gradient-color-2: #145388, gradient-color-3: #285172,
+    ),
+    dark: (
+      background-color: #18191b, foreground-color: #1e2022,
+      theme-color-1: #38688b, theme-color-2: #3e8ab9, theme-color-3: #6a7980,
+      theme-color-4: #365573, theme-color-5: #47799a, theme-color-6: #8e9599,
+      gradient-color-1: #46789b, gradient-color-2: #38688b, gradient-color-3: #427599,
+    ),
+  ),
+  greenlime: (
+    light: (
+      theme-color-1: #6fb327, theme-color-2: #51c878, theme-color-3: #aaba9f,
+      theme-color-4: #849b65, theme-color-5: #3db264, theme-color-6: #9ecd7e,
+      gradient-color-1: #8ebb4e, gradient-color-2: #6c9e37, gradient-color-3: #76a543,
+    ),
+    dark: (
+      background-color: #1a1b18, foreground-color: #212220,
+      theme-color-1: #63883b, theme-color-2: #4d7058, theme-color-3: #9ca397,
+      theme-color-4: #808d6e, theme-color-5: #5d946f, theme-color-6: #7e9172,
+      gradient-color-1: #6b8f45, gradient-color-2: #567535, gradient-color-3: #5f803c,
+    ),
+  ),
+  greenmoss: (
+    light: (
+      theme-color-1: #576a3d, theme-color-2: #dd9c02, theme-color-3: #849b65,
+      theme-color-4: #494d43, theme-color-5: #d1c19a, theme-color-6: #7c8174,
+      gradient-color-1: #7baa39, gradient-color-2: #576a3d, gradient-color-3: #73904c,
+    ),
+    dark: (
+      background-color: #1a1b18, foreground-color: #212220,
+      theme-color-1: #627745, theme-color-2: #8f7b39, theme-color-3: #849b65,
+      theme-color-4: #494d43, theme-color-5: #d1c19a, theme-color-6: #7c8174,
+      gradient-color-1: #738855, gradient-color-2: #576a3d, gradient-color-3: #607445,
+    ),
+  ),
+  greysteel: (
+    light: (
+      theme-color-1: #48494b, theme-color-2: #999da0, theme-color-3: #bebdb8,
+      theme-color-4: #60646b, theme-color-5: #8996a0, theme-color-6: #aaa89c,
+      gradient-color-1: #646568, gradient-color-2: #48494b, gradient-color-3: #4d4d4d,
+    ),
+    dark: (
+      background-color: #1d1d1d, foreground-color: #242424,
+      theme-color-1: #767e8d, theme-color-2: #4d5a5f, theme-color-3: #444341,
+      theme-color-4: #60646b, theme-color-5: #52595f, theme-color-6: #5a5953,
+      gradient-color-1: #787c85, gradient-color-2: #666b75, gradient-color-3: #6d727a,
+    ),
+  ),
+  orangecarrot: (
+    light: (
+      theme-color-1: #ed7117, theme-color-2: #e7523e, theme-color-3: #d6a779,
+      theme-color-4: #dba070, theme-color-5: #f6c797, theme-color-6: #d6cdca,
+      gradient-color-1: #f0701a, gradient-color-2: #ce6520, gradient-color-3: #da6b22,
+    ),
+    dark: (
+      background-color: #1b1a19, foreground-color: #242322,
+      theme-color-1: #ad7140, theme-color-2: #aa4f43, theme-color-3: #c4a688,
+      theme-color-4: #916948, theme-color-5: #856f5a, theme-color-6: #6e5e59,
+      gradient-color-1: #c27d45, gradient-color-2: #ad6e3a, gradient-color-3: #af7240,
+    ),
+  ),
+  purplemonster: (
+    light: (
+      theme-color-1: #922c88, theme-color-2: #4556ac, theme-color-3: #af67a4,
+      theme-color-4: #743c6e, theme-color-5: #4b5480, theme-color-6: #795d75,
+      gradient-color-1: #a9449f, gradient-color-2: #832579, gradient-color-3: #922c88,
+    ),
+    dark: (
+      background-color: #1d1a1d, foreground-color: #242224,
+      theme-color-1: #7e4877, theme-color-2: #3c4b9a, theme-color-3: #af67a4,
+      theme-color-4: #743c6e, theme-color-5: #4b5480, theme-color-6: #795d75,
+      gradient-color-1: #8a5381, gradient-color-2: #7e4877, gradient-color-3: #804a77,
+    ),
+  ),
+  redruby: (
+    light: (
+      theme-color-1: #900604, theme-color-2: #e7284a, theme-color-3: #c06b62,
+      theme-color-4: #843a47, theme-color-5: #d8667a, theme-color-6: #f69682,
+      gradient-color-1: #992235, gradient-color-2: #790503, gradient-color-3: #900604,
+    ),
+    dark: (
+      background-color: #1b1919, foreground-color: #222020,
+      theme-color-1: #913a47, theme-color-2: #aa5e6c, theme-color-3: #a5456d,
+      theme-color-4: #843a47, theme-color-5: #9e777e, theme-color-6: #c07a6c,
+      gradient-color-1: #9e4653, gradient-color-2: #913a47, gradient-color-3: #913e4a,
+    ),
+  ),
+  yellowgranola: (
+    light: (
+      theme-color-1: #c0a145, theme-color-2: #e3b778, theme-color-3: #e6cd61,
+      theme-color-4: #ae8c27, theme-color-5: #c9b69a, theme-color-6: #e2c33c,
+      gradient-color-1: #e0bf5c, gradient-color-2: #c7a951, gradient-color-3: #d3b455,
+    ),
+    dark: (
+      background-color: #1f1e1c, foreground-color: #242321,
+      theme-color-1: #8a722c, theme-color-2: #a88048, theme-color-3: #ac9c57,
+      theme-color-4: #665218, theme-color-5: #7c715f, theme-color-6: #8d7a24,
+      gradient-color-1: #a08a47, gradient-color-2: #7a6525, gradient-color-3: #8b773a,
+    ),
+  ),
+);
+
+// Full map: palette -> mode -> values (mode base merged with the palette values).
+$palettes: ();
+@each $name, $modes in $palette-values {
+  $merged: ();
+  @each $mode, $values in $modes {
+    $merged: map.set($merged, $mode, map.merge(map.get($mode-base, $mode), $values));
+  }
+  $palettes: map.set($palettes, $name, $merged);
+}
+
+// Vien status colors ($info-color, $success-color, $warning-color, $error-color).
+// _tokens.scss adjusts them per mode so they stay readable.
+$status-colors: (
+  success: #3e884f,
+  warning: #b69329,
+  danger: #c43d4b,
+  info: #3195a5,
+);

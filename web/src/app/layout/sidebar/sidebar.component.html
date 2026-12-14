@@ -1,0 +1,42 @@
+<nav
+  class="sidebar"
+  [class.collapsed]="iconOnly()"
+  [class.open]="layout.drawerOpen()"
+  id="app-sidebar"
+  aria-label="Navegación principal"
+>
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">H</span>
+    <span class="label">Horarios</span>
+  </div>
+  <ul class="nav">
+    @for (item of items; track item.path) {
+      <li>
+        <a
+          [routerLink]="item.path"
+          routerLinkActive="active"
+          [attr.title]="iconOnly() ? item.label : null"
+          [attr.aria-label]="iconOnly() ? item.label : null"
+          (click)="layout.closeDrawer()"
+        >
+          <i class="icon" [class]="'icon ' + item.icon" aria-hidden="true"></i>
+          <span class="label">{{ item.label }}</span>
+        </a>
+      </li>
+    }
+  </ul>
+  @if (!layout.narrow()) {
+    <button
+      type="button"
+      class="collapse-toggle"
+      (click)="layout.toggleSidebar()"
+      [attr.aria-expanded]="!layout.sidebarCollapsed()"
+      [attr.aria-label]="layout.sidebarCollapsed() ? 'Expandir menú' : 'Contraer menú'"
+    >
+      <i class="icon" [class]="layout.sidebarCollapsed() ? 'icon simple-icon-arrow-right' : 'icon simple-icon-arrow-left'" aria-hidden="true"></i>
+    </button>
+  }
+</nav>
+@if (layout.drawerOpen()) {
+  <button type="button" class="backdrop" aria-label="Cerrar menú" (click)="layout.closeDrawer()"></button>
+}
