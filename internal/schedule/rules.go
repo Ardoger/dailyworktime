@@ -90,6 +90,11 @@ func DefaultRules() Rules {
 	}
 }
 
+// DefaultZoneNames returns the zones of PLAN 2.1, in display order.
+func DefaultZoneNames() []string {
+	return []string{"Zona 2", "Zona 1", "Optica", "Telefonia", "Auxiliar", "Bodeguita"}
+}
+
 // Entry returns the entry times of day d.
 func (r Rules) Entry(d Day) DayEntry { return r.Entries[d-1] }
 
@@ -138,7 +143,14 @@ var (
 	statusCodeRe = regexp.MustCompile(`^\p{L}[\p{L}\p{N}]*$`)
 )
 
-const maxOffsetMin = 12 * 60
+// MaxOffsetMin bounds a mutator's entry adjustment (±12 hours).
+const MaxOffsetMin = 12 * 60
+
+// ValidColorHex reports whether s is a #RRGGBB color.
+func ValidColorHex(s string) bool { return colorHexRe.MatchString(s) }
+
+// ValidStatusCode reports whether s can be a status code: a letter followed by letters or digits.
+func ValidStatusCode(s string) bool { return statusCodeRe.MatchString(s) }
 
 // Validate checks that the rules are consistent; messages are in Spanish for the rules page.
 func (r Rules) Validate() error {
@@ -180,7 +192,7 @@ func (r Rules) Validate() error {
 		if !colorHexRe.MatchString(m.ColorHex) {
 			add("mutador %q: color %q inválido (se espera #RRGGBB)", m.Code, m.ColorHex)
 		}
-		if m.EntryOffsetMin < -maxOffsetMin || m.EntryOffsetMin > maxOffsetMin {
+		if m.EntryOffsetMin < -MaxOffsetMin || m.EntryOffsetMin > MaxOffsetMin {
 			add("mutador %q: ajuste fuera de ±12 horas", m.Code)
 		}
 	}

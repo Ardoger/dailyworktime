@@ -42,6 +42,7 @@ func runServe(ctx context.Context, cfg config.Config, args []string, _ io.Writer
 		DB:             pool,
 		HTTPS:          cfg.HTTPS(),
 		Auth:           auth.New(store.New(pool)),
+		Config:         store.New(pool),
 		CSRFKey:        []byte(cfg.SessionSecret),
 		TrustedProxies: cfg.TrustedProxies,
 	})

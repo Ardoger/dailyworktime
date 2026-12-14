@@ -25,6 +25,9 @@ func (c Clock) Minute() int { return int(c) % 60 }
 // String formats the clock in 24-hour form, e.g. "13:30".
 func (c Clock) String() string { return fmt.Sprintf("%d:%02d", c.Hour(), c.Minute()) }
 
+// HHMM formats the clock as a zero-padded 24-hour "HH:MM".
+func (c Clock) HHMM() string { return fmt.Sprintf("%02d:%02d", c.Hour(), c.Minute()) }
+
 // Short formats the clock in 12-hour form without AM/PM, as the schedule
 // image writes it, e.g. "1:30" for 13:30.
 func (c Clock) Short() string {

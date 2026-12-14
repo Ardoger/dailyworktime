@@ -37,6 +37,9 @@ type Deps struct {
 	// Auth signs admins in and validates sessions. nil leaves every caller
 	// anonymous: /api/auth is not registered and protected groups answer 401.
 	Auth *auth.Service
+	// Config serves the rules and catalogs under /api/admin; nil leaves those
+	// routes unregistered.
+	Config *store.Store
 	// CSRFKey signs the XSRF-TOKEN of each session (SESSION_SECRET); required
 	// with Auth.
 	CSRFKey []byte
@@ -140,7 +143,11 @@ func NewRouter(d Deps) http.Handler {
 				r.Get("/auth/me", authAPIs.me)
 			}
 		})
-		group(api, "/admin", RoleAdmin, nil)
+		group(api, "/admin", RoleAdmin, func(r chi.Router) {
+			if d.Config != nil {
+				(&configAPI{st: d.Config}).routes(r)
+			}
+		})
 		group(api, "/me", RoleEmployee, nil)
 	})
 	return r

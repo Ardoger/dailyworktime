@@ -198,6 +198,15 @@ func (s *Store) DeleteExpiredSessions(ctx context.Context, now time.Time) (int64
 
 // RecordAudit stores an admin action.
 func (s *Store) RecordAudit(ctx context.Context, e AuditEntry) error {
+	return insertAudit(ctx, s.db, e)
+}
+
+// execer is the part of a pool or transaction that insertAudit needs.
+type execer interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
+func insertAudit(ctx context.Context, q execer, e AuditEntry) error {
 	if e.Action == "" {
 		return errors.New("audit: empty action")
 	}
@@ -208,7 +217,7 @@ func (s *Store) RecordAudit(ctx context.Context, e AuditEntry) error {
 			return fmt.Errorf("audit detail: %w", err)
 		}
 	}
-	if _, err := s.db.Exec(ctx,
+	if _, err := q.Exec(ctx,
 		"INSERT INTO audit_log (admin_id, action, target, detail) VALUES ($1, $2, $3, $4)",
 		e.AdminID, e.Action, e.Target, detail); err != nil {
 		return fmt.Errorf("record audit: %w", err)
