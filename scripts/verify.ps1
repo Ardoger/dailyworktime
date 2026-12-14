@@ -19,6 +19,18 @@ if (-not $env:TEST_DATABASE_URL) {
 }
 if ($env:TEST_DATABASE_URL) { Write-Host '== TEST_DATABASE_URL set: integration tests run' } else { Write-Host '== TEST_DATABASE_URL not set: integration tests skip' }
 
+# Angular 22 needs Node >= 24.15. Agent CLIs may run under an older pinned Node (Volta):
+# put the newest installed Volta Node image first on PATH when the current one is too old.
+function NodeOk { try { $v = [version]((node -v).TrimStart('v')); return $v -ge [version]'24.15.0' } catch { return $false } }
+if (-not (NodeOk)) {
+    $images = Join-Path $env:LOCALAPPDATA 'Volta\tools\image\node'
+    $best = Get-ChildItem $images -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' -and [version]$_.Name -ge [version]'24.15.0' } |
+        Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+    if ($best) { $env:PATH = $best.FullName + ';' + $env:PATH; Write-Host "== using Node $($best.Name) from Volta" }
+}
+Write-Host "== node $(node -v)"
+
 # Karma (ChromeHeadless) and chromedp need a Chromium browser: fall back to Edge on Windows.
 $edge = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
 if (-not $env:CHROME_BIN -and (Test-Path $edge)) { $env:CHROME_BIN = $edge }
