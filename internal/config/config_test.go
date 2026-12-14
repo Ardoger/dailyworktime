@@ -1,0 +1,167 @@
+package config_test
+
+import (
+	"bytes"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Ardoger/dailyworktime/internal/config"
+)
+
+func lookup(m map[string]string) func(string) (string, bool) {
+	return func(k string) (string, bool) { v, ok := m[k]; return v, ok }
+}
+
+func TestDefaults(t *testing.T) {
+	c, err := config.FromLookup(lookup(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.HTTPAddr != config.DefaultHTTPAddr || c.ClaudeModel != config.DefaultClaudeModel ||
+		c.SMTPPort != config.DefaultSMTPPort || c.StorageDir != config.DefaultStorageDir {
+		t.Errorf("defaults = %+v", c)
+	}
+}
+
+func TestValidateServeRequires(t *testing.T) {
+	c, err := config.FromLookup(lookup(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = c.ValidateServe()
+	if err == nil {
+		t.Fatal("empty config passed ValidateServe")
+	}
+	for _, key := range []string{"DATABASE_URL", "PUBLIC_URL"} {
+		if !strings.Contains(err.Error(), key) {
+			t.Errorf("error %q does not name %s", err, key)
+		}
+	}
+
+	c, err = config.FromLookup(lookup(map[string]string{
+		"DATABASE_URL": "postgres://dwt_app@127.0.0.1:5442/dailyworktime",
+		"PUBLIC_URL":   "http://localhost:8080/",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.ValidateServe(); err != nil {
+		t.Errorf("ValidateServe() = %v", err)
+	}
+	if c.PublicURL != "http://localhost:8080" || c.HTTPS() {
+		t.Errorf("PublicURL = %q, HTTPS = %v", c.PublicURL, c.HTTPS())
+	}
+}
+
+func TestInvalidValues(t *testing.T) {
+	for name, env := range map[string]map[string]string{
+		"port":       {"SMTP_PORT": "abc"},
+		"port range": {"SMTP_PORT": "70000"},
+		"short":      {"SESSION_SECRET": "short"},
+		"scheme":     {"PUBLIC_URL": "ftp://example.org"},
+		"relative":   {"PUBLIC_URL": "example.org"},
+		"userinfo":   {"PUBLIC_URL": "https://u:p@example.org"},
+	} {
+		if _, err := config.FromLookup(lookup(env)); err == nil {
+			t.Errorf("%s: %v accepted", name, env)
+		}
+	}
+}
+
+func TestMigrateURL(t *testing.T) {
+	c := config.Config{DatabaseURL: "postgres://app@h/db"}
+	if c.MigrateURL() != c.DatabaseURL {
+		t.Errorf("MigrateURL() = %q, want DATABASE_URL", c.MigrateURL())
+	}
+	c.MigrateDatabaseURL = "postgres://migrate@h/db"
+	if c.MigrateURL() != c.MigrateDatabaseURL {
+		t.Errorf("MigrateURL() = %q, want MIGRATE_DATABASE_URL", c.MigrateURL())
+	}
+	if !(config.Config{PublicURL: "https://x.duckdns.org"}).HTTPS() {
+		t.Error("HTTPS() = false for an https PUBLIC_URL")
+	}
+}
+
+func TestSecretsAreHidden(t *testing.T) {
+	secrets := []string{"dbpass1", "migpass2", "session-secret-0123456789abcdef0123", "sk-ant-key3", "123:bot-token4", "smtppass5", "qpass6"}
+	c, err := config.FromLookup(lookup(map[string]string{
+		"DATABASE_URL":         "postgres://dwt_app:dbpass1@127.0.0.1:5442/dailyworktime",
+		"MIGRATE_DATABASE_URL": "postgres://dwt_migrate:migpass2@127.0.0.1:5442/dailyworktime?password=qpass6",
+		"SESSION_SECRET":       secrets[2],
+		"ANTHROPIC_API_KEY":    secrets[3],
+		"TELEGRAM_BOT_TOKEN":   secrets[4],
+		"SMTP_PASSWORD":        secrets[5],
+		"SMTP_HOST":            "smtp.example.org",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var logged bytes.Buffer
+	slog.New(slog.NewTextHandler(&logged, nil)).Info("config", "config", c)
+	outputs := map[string]string{
+		"String": c.String(),
+		"%v":     fmt.Sprintf("%v", c),
+		"%+v":    fmt.Sprintf("%+v", c),
+		"%#v":    fmt.Sprintf("%#v", c),
+		"slog":   logged.String(),
+	}
+	for name, out := range outputs {
+		for _, s := range secrets {
+			if strings.Contains(out, s) {
+				t.Errorf("%s output leaks %q: %s", name, s, out)
+			}
+		}
+		if !strings.Contains(out, "smtp.example.org") || !strings.Contains(out, "dwt_app") {
+			t.Errorf("%s output lost the non-secret values: %s", name, out)
+		}
+	}
+}
+
+func TestParseDotEnv(t *testing.T) {
+	in := "﻿# comment\n\nA=1\nexport B = two words \nC=\"quoted # value\"\nD='single'\nE=\nF=a=b\n"
+	got, err := config.ParseDotEnv(strings.NewReader(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := [][2]string{{"A", "1"}, {"B", "two words"}, {"C", "quoted # value"}, {"D", "single"}, {"E", ""}, {"F", "a=b"}}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("ParseDotEnv() = %v, want %v", got, want)
+	}
+
+	_, err = config.ParseDotEnv(strings.NewReader("OK=1\nnot a pair s3cret\n"))
+	if err == nil || !strings.Contains(err.Error(), "line 2") || strings.Contains(err.Error(), "s3cret") {
+		t.Errorf("bad line error = %v; want line 2 without its content", err)
+	}
+}
+
+func TestLoadDotEnvKeepsExistingVariables(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, ".env")
+	if err := os.WriteFile(path, []byte("DWT_TEST_KEEP=from-file\nDWT_TEST_NEW=from-file\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DWT_TEST_KEEP", "from-env")
+	t.Setenv("DWT_TEST_NEW", "") // registers the restore; unset it so the file can fill it
+	if err := os.Unsetenv("DWT_TEST_NEW"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := config.LoadDotEnv(path); err != nil {
+		t.Fatal(err)
+	}
+	if got := os.Getenv("DWT_TEST_KEEP"); got != "from-env" {
+		t.Errorf("DWT_TEST_KEEP = %q, the file overrode the environment", got)
+	}
+	if got := os.Getenv("DWT_TEST_NEW"); got != "from-file" {
+		t.Errorf("DWT_TEST_NEW = %q, want from-file", got)
+	}
+
+	if err := config.LoadDotEnv(filepath.Join(dir, "missing.env")); err != nil {
+		t.Errorf("missing file: %v", err)
+	}
+}

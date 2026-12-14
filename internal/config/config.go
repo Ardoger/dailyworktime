@@ -1,0 +1,198 @@
+// Package config loads the settings from environment variables and an optional .env file.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+)
+
+const (
+	DefaultHTTPAddr    = "127.0.0.1:8080"
+	DefaultClaudeModel = "claude-opus-5-5"
+	DefaultStorageDir  = "storage"
+	DefaultSMTPPort    = 587
+
+	minSessionSecretLen = 32
+	redacted            = "[redacted]"
+)
+
+// Config holds every variable of the .env. Business rules live in the
+// database, not here.
+type Config struct {
+	DatabaseURL string
+	// MigrateDatabaseURL connects as the schema owner for migrations; empty
+	// falls back to DatabaseURL.
+	MigrateDatabaseURL string
+	HTTPAddr           string
+	PublicURL          string
+	StorageDir         string
+	SessionSecret      string
+	AnthropicAPIKey    string
+	ClaudeModel        string
+	TelegramBotToken   string
+	SMTPHost           string
+	SMTPPort           int
+	SMTPUser           string
+	SMTPPassword       string
+	SMTPFrom           string
+	ChromiumPath       string
+}
+
+// Keys lists every variable Load reads.
+var Keys = []string{
+	"DATABASE_URL", "MIGRATE_DATABASE_URL", "HTTP_ADDR", "PUBLIC_URL", "STORAGE_DIR", "SESSION_SECRET",
+	"ANTHROPIC_API_KEY", "CLAUDE_MODEL", "TELEGRAM_BOT_TOKEN",
+	"SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM", "CHROMIUM_PATH",
+}
+
+// Load reads the configuration from the process environment.
+func Load() (Config, error) { return FromLookup(os.LookupEnv) }
+
+// FromLookup reads the configuration through lookup (os.LookupEnv in
+// production, a map in tests). It only checks the format of what is set;
+// each command validates what it requires.
+func FromLookup(lookup func(string) (string, bool)) (Config, error) {
+	get := func(key, def string) string {
+		if v, ok := lookup(key); ok && strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+		return def
+	}
+
+	c := Config{
+		DatabaseURL:        get("DATABASE_URL", ""),
+		MigrateDatabaseURL: get("MIGRATE_DATABASE_URL", ""),
+		HTTPAddr:           get("HTTP_ADDR", DefaultHTTPAddr),
+		PublicURL:          strings.TrimRight(get("PUBLIC_URL", ""), "/"),
+		StorageDir:         get("STORAGE_DIR", DefaultStorageDir),
+		SessionSecret:      get("SESSION_SECRET", ""),
+		AnthropicAPIKey:    get("ANTHROPIC_API_KEY", ""),
+		ClaudeModel:        get("CLAUDE_MODEL", DefaultClaudeModel),
+		TelegramBotToken:   get("TELEGRAM_BOT_TOKEN", ""),
+		SMTPHost:           get("SMTP_HOST", ""),
+		SMTPUser:           get("SMTP_USER", ""),
+		SMTPPassword:       get("SMTP_PASSWORD", ""),
+		SMTPFrom:           get("SMTP_FROM", ""),
+		ChromiumPath:       get("CHROMIUM_PATH", ""),
+	}
+
+	var errs []error
+	port, err := strconv.Atoi(get("SMTP_PORT", strconv.Itoa(DefaultSMTPPort)))
+	if err != nil || port < 1 || port > 65535 {
+		errs = append(errs, errors.New("SMTP_PORT must be a port number (1-65535)"))
+	}
+	c.SMTPPort = port
+	if c.SessionSecret != "" && len(c.SessionSecret) < minSessionSecretLen {
+		errs = append(errs, fmt.Errorf("SESSION_SECRET must have at least %d characters", minSessionSecretLen))
+	}
+	if c.PublicURL != "" {
+		if err := checkPublicURL(c.PublicURL); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return c, errors.Join(errs...)
+}
+
+func checkPublicURL(s string) error {
+	u, err := url.Parse(s)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil ||
+		u.RawQuery != "" || u.Fragment != "" {
+		return errors.New("PUBLIC_URL must be an absolute http(s) URL such as https://example.org")
+	}
+	return nil
+}
+
+// ValidateServe checks what serve requires.
+func (c Config) ValidateServe() error {
+	var errs []error
+	if c.DatabaseURL == "" {
+		errs = append(errs, errors.New("DATABASE_URL is required"))
+	}
+	if c.HTTPAddr == "" {
+		errs = append(errs, errors.New("HTTP_ADDR is required"))
+	}
+	if c.PublicURL == "" {
+		errs = append(errs, errors.New("PUBLIC_URL is required"))
+	}
+	return errors.Join(errs...)
+}
+
+// MigrateURL is the URL migrations connect with.
+func (c Config) MigrateURL() string {
+	if c.MigrateDatabaseURL != "" {
+		return c.MigrateDatabaseURL
+	}
+	return c.DatabaseURL
+}
+
+// HTTPS reports whether the public URL is served over HTTPS (HSTS goes only there).
+func (c Config) HTTPS() bool { return strings.HasPrefix(c.PublicURL, "https://") }
+
+// LogValue keeps secrets out of logs: secrets show only whether they are set
+// and database URLs lose their password.
+func (c Config) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("DATABASE_URL", redactURL(c.DatabaseURL)),
+		slog.String("MIGRATE_DATABASE_URL", redactURL(c.MigrateDatabaseURL)),
+		slog.String("HTTP_ADDR", c.HTTPAddr),
+		slog.String("PUBLIC_URL", c.PublicURL),
+		slog.String("STORAGE_DIR", c.StorageDir),
+		slog.String("SESSION_SECRET", redact(c.SessionSecret)),
+		slog.String("ANTHROPIC_API_KEY", redact(c.AnthropicAPIKey)),
+		slog.String("CLAUDE_MODEL", c.ClaudeModel),
+		slog.String("TELEGRAM_BOT_TOKEN", redact(c.TelegramBotToken)),
+		slog.String("SMTP_HOST", c.SMTPHost),
+		slog.Int("SMTP_PORT", c.SMTPPort),
+		slog.String("SMTP_USER", c.SMTPUser),
+		slog.String("SMTP_PASSWORD", redact(c.SMTPPassword)),
+		slog.String("SMTP_FROM", c.SMTPFrom),
+		slog.String("CHROMIUM_PATH", c.ChromiumPath),
+	)
+}
+
+// String renders the same redacted view as LogValue, so fmt never prints a secret.
+func (c Config) String() string {
+	var b strings.Builder
+	for i, a := range c.LogValue().Group() {
+		if i > 0 {
+			b.WriteByte(' ')
+		}
+		b.WriteString(a.Key)
+		b.WriteByte('=')
+		b.WriteString(a.Value.String())
+	}
+	return b.String()
+}
+
+// GoString keeps %#v from bypassing String.
+func (c Config) GoString() string { return "config.Config{" + c.String() + "}" }
+
+func redact(s string) string {
+	if s == "" {
+		return ""
+	}
+	return redacted
+}
+
+// redactURL hides the password of a URL; anything it cannot parse as a URL
+// (a keyword/value DSN, say) is hidden whole.
+func redactURL(s string) string {
+	if s == "" {
+		return ""
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return redacted
+	}
+	q := u.Query()
+	if q.Has("password") {
+		q.Set("password", "xxxxx")
+		u.RawQuery = q.Encode()
+	}
+	return u.Redacted()
+}
