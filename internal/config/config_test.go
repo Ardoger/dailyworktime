@@ -123,7 +123,7 @@ func TestSecretsAreHidden(t *testing.T) {
 }
 
 func TestParseDotEnv(t *testing.T) {
-	in := "﻿# comment\n\nA=1\nexport B = two words \nC=\"quoted # value\"\nD='single'\nE=\nF=a=b\n"
+	in := "\xef\xbb\xbf# comment\n\nA=1\nexport B = two words \nC=\"quoted # value\"\nD='single'\nE=\nF=a=b\n"
 	got, err := config.ParseDotEnv(strings.NewReader(in))
 	if err != nil {
 		t.Fatal(err)

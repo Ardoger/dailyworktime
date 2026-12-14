@@ -13,6 +13,9 @@ import (
 
 var keyRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
+// utf8BOM is what Windows editors may put at the start of the file.
+const utf8BOM = "\xef\xbb\xbf"
+
 // LoadDotEnv sets the variables of the file at path that are not already in
 // the environment, so real variables (Docker, the shell) always win. A
 // missing file is not an error.
@@ -52,7 +55,7 @@ func ParseDotEnv(r io.Reader) ([][2]string, error) {
 	for n := 1; sc.Scan(); n++ {
 		line := strings.TrimSpace(sc.Text())
 		if n == 1 {
-			line = strings.TrimPrefix(line, "﻿")
+			line = strings.TrimPrefix(line, utf8BOM)
 		}
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
