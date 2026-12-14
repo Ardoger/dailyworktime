@@ -17,7 +17,7 @@ describe('ApiService', () => {
 
   afterEach(() => http.verify());
 
-  function failWith(status: number, body: unknown): ApiError {
+  function failWith(status: number, body: object | null): ApiError {
     let caught: unknown;
     api.get('/x').subscribe({ error: (e: unknown) => (caught = e) });
     http.expectOne('/api/x').flush(body, { status, statusText: 'err' });
