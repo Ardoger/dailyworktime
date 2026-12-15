@@ -20,7 +20,8 @@ import (
 	"github.com/Ardoger/dailyworktime/internal/store"
 )
 
-const adminUsage = "usage: dailyworktime admin create --email X | list | reset-password --email X\n" +
+const adminUsage = "usage: dailyworktime admin create --email X | list | reset-password --email X | " +
+	"set-telegram EMAIL TELEGRAM_USER_ID\n" +
 	"the password is read from stdin (a prompt without echo on a terminal), never from the arguments"
 
 // passwordReader returns the new password; confirm asks twice on a terminal.
@@ -28,8 +29,9 @@ type passwordReader func(confirm bool) (string, error)
 
 // adminArgs is a parsed admin command line.
 type adminArgs struct {
-	sub   string
-	email string
+	sub            string
+	email          string
+	telegramUserID int64
 }
 
 func parseAdminArgs(args []string) (adminArgs, error) {
@@ -37,6 +39,18 @@ func parseAdminArgs(args []string) (adminArgs, error) {
 		return adminArgs{}, errors.New(adminUsage)
 	}
 	a := adminArgs{sub: args[0]}
+	if a.sub == "set-telegram" {
+		// Positional: set-telegram EMAIL TELEGRAM_USER_ID.
+		if len(args) != 3 || strings.TrimSpace(args[1]) == "" {
+			return adminArgs{}, errors.New(adminUsage)
+		}
+		id, err := strconv.ParseInt(args[2], 10, 64)
+		if err != nil || id <= 0 {
+			return adminArgs{}, errors.New("TELEGRAM_USER_ID must be a positive number (the id the bot sees, not the @username)")
+		}
+		a.email, a.telegramUserID = args[1], id
+		return a, nil
+	}
 	fs := flag.NewFlagSet("admin "+a.sub, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	switch a.sub {
@@ -127,6 +141,28 @@ func adminMain(ctx context.Context, st *store.Store, a adminArgs, readPassword p
 			return err
 		}
 		_, err = fmt.Fprintf(stdout, "password of admin %d changed; its sessions were closed\n", ad.ID)
+		return err
+
+	case "set-telegram":
+		email, err := auth.NormalizeEmail(a.email)
+		if err != nil {
+			return errors.New("invalid email")
+		}
+		ad, err := st.SetAdminTelegramUser(ctx, email, a.telegramUserID)
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			return errors.New("no admin with that email")
+		case errors.Is(err, store.ErrDuplicate):
+			return errors.New("another admin already has that Telegram user")
+		case err != nil:
+			return err
+		}
+		if err := st.RecordAudit(ctx, store.AuditEntry{
+			Action: "admin.set_telegram", Target: ad.Email, Detail: map[string]any{"telegram_user_id": a.telegramUserID},
+		}); err != nil {
+			return err
+		}
+		_, err = fmt.Fprintf(stdout, "admin %d (%s) now uses Telegram user %d\n", ad.ID, ad.Email, a.telegramUserID)
 		return err
 	}
 	return errors.New(adminUsage)

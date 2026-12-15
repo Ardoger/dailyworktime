@@ -112,4 +112,44 @@ func TestAdminCommandsWithDatabase(t *testing.T) {
 	if err != nil || len(log) != 2 || log[0].Action != "admin.reset_password" || log[1].Action != "admin.create" {
 		t.Errorf("audit = %+v, %v", log, err)
 	}
+
+	// set-telegram links the bot user to the admin; another admin cannot take it.
+	if _, err := run([]string{"set-telegram", "nadie@example.org", "4242"}, ""); err == nil {
+		t.Error("set-telegram of an unknown admin succeeded")
+	}
+	if out, err := run([]string{"set-telegram", " ANA@example.org", "4242"}, ""); err != nil || !strings.Contains(out, "4242") {
+		t.Fatalf("set-telegram = %q, %v", out, err)
+	}
+	if ad, err := st.AdminByTelegramUserID(ctx, 4242); err != nil || ad.ID != ana.ID {
+		t.Errorf("admin by telegram user = %+v, %v", ad, err)
+	}
+	if _, err := run([]string{"create", "--email", "beto@example.org"}, "una clave muy larga 43"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run([]string{"set-telegram", "beto@example.org", "4242"}, ""); err == nil {
+		t.Error("two admins share a Telegram user")
+	}
+	if log, err := st.AuditLog(ctx, 1); err != nil || len(log) != 1 || log[0].Action != "admin.create" {
+		t.Errorf("audit after a failed set-telegram = %+v, %v", log, err)
+	}
+}
+
+func TestParseSetTelegram(t *testing.T) {
+	a, err := parseAdminArgs([]string{"set-telegram", "ana@example.org", "123456789"})
+	if err != nil || a.email != "ana@example.org" || a.telegramUserID != 123456789 {
+		t.Fatalf("parse = %+v, %v", a, err)
+	}
+	for _, bad := range [][]string{
+		{"set-telegram"},
+		{"set-telegram", "ana@example.org"},
+		{"set-telegram", "ana@example.org", "@ana"},
+		{"set-telegram", "ana@example.org", "0"},
+		{"set-telegram", "ana@example.org", "-5"},
+		{"set-telegram", "ana@example.org", "1", "2"},
+		{"set-telegram", " ", "1"},
+	} {
+		if _, err := parseAdminArgs(bad); err == nil {
+			t.Errorf("%v accepted", bad)
+		}
+	}
 }

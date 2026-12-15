@@ -24,6 +24,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Ardoger/dailyworktime/internal/intake"
 	"github.com/Ardoger/dailyworktime/internal/jobs"
 	"github.com/Ardoger/dailyworktime/internal/store"
 	"github.com/Ardoger/dailyworktime/internal/store/storetest"
@@ -135,7 +136,7 @@ func (e *uploadEnv) stored() (rows, files int) {
 	if err := e.pool.QueryRow(context.Background(), "SELECT count(*) FROM uploads").Scan(&rows); err != nil {
 		e.t.Fatal(err)
 	}
-	entries, err := os.ReadDir(filepath.Join(e.dir, uploadsDir))
+	entries, err := os.ReadDir(filepath.Join(e.dir, intake.Dir))
 	if err != nil && !os.IsNotExist(err) {
 		e.t.Fatal(err)
 	}

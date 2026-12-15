@@ -1,15 +1,9 @@
 package httpapi
 
 import (
-	"bytes"
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"image"
-	_ "image/jpeg" // registers JPEG for image.DecodeConfig
-	_ "image/png"  // registers PNG for image.DecodeConfig
 	"io"
 	"log/slog"
 	"net/http"
@@ -20,23 +14,20 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
-	_ "golang.org/x/image/webp" // registers WebP for image.DecodeConfig
 
-	"github.com/Ardoger/dailyworktime/internal/schedule"
+	"github.com/Ardoger/dailyworktime/internal/intake"
 	"github.com/Ardoger/dailyworktime/internal/store"
 )
 
 // Upload limits (SEGURIDAD criteria 9 and 15).
 const (
-	MaxUploadBytes     int64 = 10 << 20
-	MaxUploadDimension       = 8000
-	DefaultUploadLimit       = 10
+	MaxUploadBytes     = intake.MaxBytes
+	DefaultUploadLimit = 10
 )
 
 const (
 	// multipartSlack is the room the multipart framing gets around the file.
 	multipartSlack int64 = 64 << 10
-	uploadsDir           = "uploads"
 	recentUploads        = 20
 )
 
@@ -55,22 +46,11 @@ type Enqueuer interface {
 	EnqueuePublish(ctx context.Context, tx pgx.Tx, uploadID, adminID int64) error
 }
 
-// imageKind is one accepted image type: what http.DetectContentType says,
-// what image.DecodeConfig must agree with, and the extension it is saved with.
-type imageKind struct {
-	contentType, format, ext string
-}
-
-var acceptedImages = map[string]imageKind{
-	"image/png":  {contentType: "image/png", format: "png", ext: ".png"},
-	"image/jpeg": {contentType: "image/jpeg", format: "jpeg", ext: ".jpg"},
-	"image/webp": {contentType: "image/webp", format: "webp", ext: ".webp"},
-}
-
 // uploadsAPI receives the weekly images under /api/admin/uploads.
 type uploadsAPI struct {
 	st      *store.Store
 	jobs    Enqueuer
+	intake  *intake.Service
 	storage *os.Root
 	perHour *limiter
 	now     func() time.Time
@@ -121,9 +101,9 @@ type duplicateJSON struct {
 }
 
 // create validates the image by its content, saves it under a generated name
-// in STORAGE_DIR, computes its week and enqueues its extraction.
+// in STORAGE_DIR, computes its week and enqueues its extraction: the same
+// path the Telegram bot takes (intake.Service).
 func (u *uploadsAPI) create(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
 	sess, _ := sessionFrom(r)
 	if ok, retry := u.perHour.allow(strconv.FormatInt(sess.SubjectID, 10)); !ok {
 		tooManyRequests(w, retry)
@@ -133,74 +113,25 @@ func (u *uploadsAPI) create(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	kind, cfg, status, msg := checkImage(data)
-	if status != 0 {
-		u.logger.InfoContext(ctx, "upload rejected", "status", status, "size", len(data))
-		writeError(w, status, msg)
-		return
-	}
-	sum := sha256.Sum256(data)
-	if u.answerDuplicate(w, r, sum[:]) {
-		return
-	}
-
-	rules, err := u.st.LoadRules(ctx)
-	if err != nil {
-		writeInternalError(w, r, err)
-		return
-	}
-	loc, err := rules.Location()
-	if err != nil {
-		writeInternalError(w, r, err)
-		return
-	}
-	now := u.now()
-	week, err := schedule.WeekFor(now, rules)
-	if err != nil {
-		writeInternalError(w, r, err)
-		return
-	}
-	y, m, d := now.In(loc).Date()
-	dayStart := time.Date(y, m, d, 0, 0, 0, 0, loc)
-
-	path, err := u.save(data, kind.ext)
-	if err != nil {
-		writeInternalError(w, r, err)
-		return
-	}
-	adminID := sess.SubjectID
-	up, err := u.st.CreateUpload(ctx, store.Upload{
-		Source: "web", UploadedBy: &adminID, UploadedAt: now, FilePath: path,
-		ContentType: kind.contentType, SizeBytes: int64(len(data)), Width: cfg.Width, Height: cfg.Height,
-		SHA256: sum[:], WeekStart: week.Start,
-	}, dayStart, u.jobs.EnqueueExtract)
-	if err != nil {
-		u.remove(ctx, path)
-		switch {
-		case errors.Is(err, store.ErrQuotaExceeded):
-			limitReached(w, dayStart.AddDate(0, 0, 1).Sub(now), msgExtractionQuota)
-		case errors.Is(err, store.ErrDuplicate) && u.answerDuplicate(w, r, sum[:]):
-		default:
-			writeInternalError(w, r, err)
-		}
-		return
-	}
-	writeJSON(w, http.StatusCreated, uploadResponse(up))
-}
-
-// answerDuplicate answers 409 with the id of the existing upload of the same
-// image, if there is one, and reports whether it did.
-func (u *uploadsAPI) answerDuplicate(w http.ResponseWriter, r *http.Request, sum []byte) bool {
-	prev, err := u.st.UploadBySHA256(r.Context(), sum)
+	up, err := u.intake.Create(r.Context(), data, intake.SourceWeb, sess.SubjectID)
+	var dup *intake.DuplicateError
+	var quota *intake.QuotaError
 	switch {
-	case errors.Is(err, store.ErrNotFound):
-		return false
-	case err != nil:
+	case err == nil:
+		writeJSON(w, http.StatusCreated, uploadResponse(up))
+	case errors.Is(err, intake.ErrType):
+		writeError(w, http.StatusUnsupportedMediaType, msgUploadType)
+	case errors.Is(err, intake.ErrDimensions):
+		writeError(w, http.StatusRequestEntityTooLarge, msgUploadDimensions)
+	case errors.Is(err, intake.ErrTooLarge):
+		writeError(w, http.StatusRequestEntityTooLarge, msgUploadTooLarge)
+	case errors.As(err, &dup):
+		writeJSON(w, http.StatusConflict, duplicateJSON{Error: msgUploadDuplicate, ID: dup.ID})
+	case errors.As(err, &quota):
+		limitReached(w, quota.Retry, msgExtractionQuota)
+	default:
 		writeInternalError(w, r, err)
-		return true
 	}
-	writeJSON(w, http.StatusConflict, duplicateJSON{Error: msgUploadDuplicate, ID: prev.ID})
-	return true
 }
 
 // readUploadFile reads the only part, "file", of a multipart body of at most
@@ -257,59 +188,6 @@ func uploadReadFailed(w http.ResponseWriter, r *http.Request, err error) bool {
 	return false
 }
 
-// checkImage decides the type by the content, never by the file name or the
-// client's Content-Type: the sniffed type must be in the list and the header
-// must decode as that same format. image.DecodeConfig reads only the header,
-// so the dimensions are checked before anything decodes the pixels. A
-// non-zero status is the rejection to answer.
-func checkImage(data []byte) (imageKind, image.Config, int, string) {
-	kind, ok := acceptedImages[http.DetectContentType(data)]
-	if !ok {
-		return imageKind{}, image.Config{}, http.StatusUnsupportedMediaType, msgUploadType
-	}
-	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || format != kind.format || cfg.Width <= 0 || cfg.Height <= 0 {
-		return imageKind{}, image.Config{}, http.StatusUnsupportedMediaType, msgUploadType
-	}
-	if cfg.Width > MaxUploadDimension || cfg.Height > MaxUploadDimension {
-		return imageKind{}, image.Config{}, http.StatusRequestEntityTooLarge, msgUploadDimensions
-	}
-	return kind, cfg, 0, ""
-}
-
-// save writes the original under a random name in STORAGE_DIR/uploads and
-// returns its path relative to STORAGE_DIR. os.Root keeps every write inside
-// that directory.
-func (u *uploadsAPI) save(data []byte, ext string) (string, error) {
-	buf := make([]byte, 16)
-	_, _ = rand.Read(buf) // never fails (crypto/rand)
-	name := hex.EncodeToString(buf) + ext
-	if err := u.storage.MkdirAll(uploadsDir, 0o700); err != nil {
-		return "", err
-	}
-	diskPath := filepath.Join(uploadsDir, name)
-	f, err := u.storage.OpenFile(diskPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return "", err
-	}
-	_, err = f.Write(data)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		_ = u.storage.Remove(diskPath)
-		return "", err
-	}
-	return uploadsDir + "/" + name, nil
-}
-
-// remove deletes a saved original whose upload was not stored.
-func (u *uploadsAPI) remove(ctx context.Context, path string) {
-	if err := u.storage.Remove(filepath.FromSlash(path)); err != nil {
-		u.logger.WarnContext(ctx, "remove orphan upload file", "path", path, "error", err)
-	}
-}
-
 func (u *uploadsAPI) list(w http.ResponseWriter, r *http.Request) {
 	list, err := u.st.RecentUploads(r.Context(), recentUploads)
 	if err != nil {
@@ -344,7 +222,7 @@ func (u *uploadsAPI) image(w http.ResponseWriter, r *http.Request) {
 		storeFail(w, r, err, storeMsgs{})
 		return
 	}
-	kind, known := acceptedImages[up.ContentType]
+	kind, known := intake.KindOf(up.ContentType)
 	if !known {
 		writeInternalError(w, r, errors.New("upload has an unknown content type"))
 		return
@@ -360,7 +238,7 @@ func (u *uploadsAPI) image(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = f.Close() }()
 	h := w.Header()
-	h.Set("Content-Type", kind.contentType)
+	h.Set("Content-Type", kind.ContentType)
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	h.Set("Content-Length", strconv.FormatInt(up.SizeBytes, 10))

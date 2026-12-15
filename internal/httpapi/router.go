@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/Ardoger/dailyworktime/internal/auth"
+	"github.com/Ardoger/dailyworktime/internal/intake"
 	"github.com/Ardoger/dailyworktime/internal/render"
 	"github.com/Ardoger/dailyworktime/internal/store"
 	"github.com/Ardoger/dailyworktime/internal/webui"
@@ -168,6 +169,7 @@ func NewRouter(d Deps) http.Handler {
 			if d.Config != nil && d.Jobs != nil && d.Storage != nil {
 				(&uploadsAPI{
 					st: d.Config, jobs: d.Jobs, storage: d.Storage, now: now, logger: d.Logger,
+					intake:  intake.New(d.Config, d.Jobs.EnqueueExtract, d.Storage, now, d.Logger),
 					perHour: newLimiter(limit(d.UploadLimit, DefaultUploadLimit), time.Hour, now),
 				}).routes(r)
 			}

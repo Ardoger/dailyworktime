@@ -78,6 +78,24 @@ go run ./cmd/dailyworktime admin reset-password --email ana@example.org   # cier
 Contraseñas: argon2id (formato PHC, 19 MiB, t=2, p=1), mínimo 12 caracteres y sin contraseñas comunes. Cada alta y
 cambio queda en `audit_log`.
 
+## Bot de Telegram
+
+Con `TELEGRAM_BOT_TOKEN` definido, `serve` arranca el bot en modo *long polling* (sin webhook ni puerto expuesto); sin
+él, el bot queda apagado. Para que un admin use el bot, se registra su id numérico de Telegram (no el `@usuario`):
+
+```sh
+go run ./cmd/dailyworktime admin set-telegram ana@example.org 123456789
+```
+
+- Colaboradores: `/start`, `/vincular` (zona y nombre con botones; queda una solicitud pendiente que vence a los 7
+  días), `/horario` y `/siguiente` (su PNG, solo con la vinculación aprobada) y `/desvincular`. Una cuenta de Telegram
+  tiene a lo más una vinculación activa y un colaborador a lo más una aprobada.
+- Admins: reciben cada solicitud con botones Aprobar/Rechazar (se comprueba que quien pulsa es admin y que la solicitud
+  sigue pendiente y vigente; cada decisión queda en `audit_log`). Enviar la imagen semanal (mejor como archivo que como
+  foto) crea una subida con las mismas validaciones que la web y el bot responde con el enlace a `/admin/revision/{id}`.
+- Límites: 10 mensajes o botones por minuto y usuario, 10 imágenes por hora y admin. Se ignoran grupos, canales y
+  bots. El token nunca aparece en logs ni errores.
+
 ## Sesiones y CSRF
 
 - `POST /api/auth/login` (`{"email","password"}`), `POST /api/auth/logout` y `GET /api/auth/me`. Un fallo responde
