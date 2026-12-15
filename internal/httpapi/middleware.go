@@ -21,7 +21,7 @@ const (
 // each request.
 const cspTemplate = "default-src 'self'; script-src 'self' 'nonce-%N'; style-src 'self' 'nonce-%N'; " +
 	"img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; " +
-	"base-uri 'self'; form-action 'self'; object-src 'none'"
+	"worker-src 'self'; manifest-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'"
 
 // nonceFrom returns the CSP nonce that securityHeaders put in the request.
 func nonceFrom(r *http.Request) string {

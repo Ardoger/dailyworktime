@@ -21,17 +21,20 @@ func uiRouter(fsys fstest.MapFS) http.Handler {
 
 func testFS() fstest.MapFS {
 	return fstest.MapFS{
-		"index.html":         {Data: []byte(testIndex)},
-		"main-ABCD1234.js":   {Data: []byte("console.log(1)")},
-		"favicon.ico":        {Data: []byte("ico")},
-		"assets/logo.svg":    {Data: []byte("<svg/>")},
-		".env":               {Data: []byte("SECRET=1")},
-		"main.js.map":        {Data: []byte("{}")},
-		"secret/.hidden.txt": {Data: []byte("x")},
+		"index.html":           {Data: []byte(testIndex)},
+		"main-ABCD1234.js":     {Data: []byte("console.log(1)")},
+		"favicon.ico":          {Data: []byte("ico")},
+		"assets/logo.svg":      {Data: []byte("<svg/>")},
+		"ngsw.json":            {Data: []byte("{}")},
+		"ngsw-worker.js":       {Data: []byte("self.x=1")},
+		"manifest.webmanifest": {Data: []byte("{}")},
+		".env":                 {Data: []byte("SECRET=1")},
+		"main.js.map":          {Data: []byte("{}")},
+		"secret/.hidden.txt":   {Data: []byte("x")},
 	}
 }
 
-var nonceRE = regexp.MustCompile(`'nonce-([A-Za-z0-9]+)'`)
+var nonceRE = regexp.MustCompile(`'nonce-([A-Za-z0-9_]+)'`)
 
 func TestIndexCarriesCSPNonce(t *testing.T) {
 	h := uiRouter(testFS())
@@ -67,6 +70,53 @@ func TestIndexCarriesCSPNonce(t *testing.T) {
 	}
 	if len(seen) != 2 {
 		t.Error("two requests got the same nonce")
+	}
+}
+
+func TestServiceWorkerFilesAndCSP(t *testing.T) {
+	h := uiRouter(testFS())
+
+	rec := do(t, h, httptest.NewRequest(http.MethodGet, "/", nil))
+	csp := rec.Header().Get("Content-Security-Policy")
+	for _, want := range []string{"worker-src 'self'", "manifest-src 'self'"} {
+		if !strings.Contains(csp, want) {
+			t.Errorf("CSP %q lacks %q", csp, want)
+		}
+	}
+
+	// The files the worker must always revalidate are never cached long.
+	for _, p := range []string{"/ngsw.json", "/ngsw-worker.js", "/manifest.webmanifest", "/index.html", "/"} {
+		rec = do(t, h, httptest.NewRequest(http.MethodGet, p, nil))
+		if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-cache" {
+			t.Errorf("%s = %d, Cache-Control %q", p, rec.Code, rec.Header().Get("Cache-Control"))
+		}
+	}
+	rec = do(t, h, httptest.NewRequest(http.MethodGet, "/manifest.webmanifest", nil))
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/manifest+json") {
+		t.Errorf("manifest Content-Type = %q", ct)
+	}
+}
+
+func TestShellIndexMatchesBuiltFileAndIsSelfConsistent(t *testing.T) {
+	h := uiRouter(testFS())
+	rec := do(t, h, httptest.NewRequest(http.MethodGet, "/index.html", nil))
+	if rec.Body.String() != testIndex {
+		t.Errorf("/index.html differs from the built file (ngsw.json hash would not match): %s", rec.Body.String())
+	}
+	csp := rec.Header().Get("Content-Security-Policy")
+	m := nonceRE.FindAllStringSubmatch(csp, -1)
+	if len(m) != 2 || m[0][1] != webui.NonceMarker || m[1][1] != webui.NonceMarker {
+		t.Errorf("shell CSP nonces = %v in %q", m, csp)
+	}
+}
+
+func TestAPIResponsesAreNeverCacheable(t *testing.T) {
+	h := uiRouter(testFS())
+	for _, p := range []string{"/api/health", "/api/auth/me", "/api/admin/weeks", "/api/me/schedule"} {
+		rec := do(t, h, httptest.NewRequest(http.MethodGet, p, nil))
+		if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
+			t.Errorf("%s Cache-Control = %q", p, cc)
+		}
 	}
 }
 

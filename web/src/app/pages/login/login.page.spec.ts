@@ -65,6 +65,19 @@ describe('LoginPage', () => {
     expect(navigate).toHaveBeenCalledWith('/proximamente/reglas');
   });
 
+  it('sends an admin to the admin home and an employee to /mi-horario', async () => {
+    login.and.resolveTo({ role: 'admin', id: 1 });
+    fill('ana@example.org', 'una clave muy larga');
+    await submit();
+    expect(navigate).toHaveBeenCalledWith('/inicio');
+
+    navigate.calls.reset();
+    login.and.resolveTo({ role: 'employee', id: 7 });
+    fill('ana@example.org', 'una clave muy larga');
+    await submit();
+    expect(navigate).toHaveBeenCalledWith('/mi-horario');
+  });
+
   it('never follows a way back to another site', async () => {
     login.and.resolveTo({ role: 'admin', id: 1 });
     fixture.componentRef.setInput('volver', '//evil.example/x');

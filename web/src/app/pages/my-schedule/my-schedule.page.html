@@ -1,0 +1,78 @@
+<main class="mine">
+  <header class="mine-head">
+    <h1>Mi horario</h1>
+    <div class="weeks" role="group" aria-label="Semana">
+      <button type="button" class="btn" [class.btn-primary]="week() === 'current'" [class.btn-outline-primary]="week() !== 'current'"
+        [attr.aria-pressed]="week() === 'current'" (click)="choose('current')">Esta semana</button>
+      <button type="button" class="btn" [class.btn-primary]="week() === 'next'" [class.btn-outline-primary]="week() !== 'next'"
+        [attr.aria-pressed]="week() === 'next'" (click)="choose('next')">Siguiente</button>
+    </div>
+  </header>
+
+  @if (loading()) {
+    <p class="text-muted" role="status">Cargando tu horario…</p>
+  } @else if (schedule(); as s) {
+    <section class="card">
+      <div class="card-body">
+        <p class="who"><strong>{{ s.name }}</strong>@if (s.zone) { · {{ s.zone }}}</p>
+        <p class="text-muted range">Del {{ shortDate(s.week_start) }} al {{ shortDate(s.week_end) }}</p>
+
+        <table class="table">
+          <thead>
+            <tr><th>Día</th><th>Entrada</th><th>Comida</th><th>Nota</th></tr>
+          </thead>
+          <tbody>
+            @for (d of s.days; track d.day) {
+              <tr [class.off]="d.kind !== 'work'">
+                <th scope="row">{{ dayName(d) }}<small>{{ shortDate(d.date) }}</small></th>
+                @switch (d.kind) {
+                  @case ('work') {
+                    <td>{{ d.entry ?? '—' }}</td>
+                    <td>
+                      {{ lunch(d) }}
+                      @if (d.lunch_tentative) {
+                        <span class="tentative" title="Hora tentativa" aria-label="Hora tentativa">*</span>
+                      }
+                    </td>
+                    <td>{{ d.note }}</td>
+                  }
+                  @case ('rest') {
+                    <td colspan="2"><span class="pill">Descanso</span></td>
+                    <td>{{ d.note }}</td>
+                  }
+                  @case ('status') {
+                    <td colspan="2"><span class="pill">{{ d.status || 'Sin turno' }}</span></td>
+                    <td>{{ d.note }}</td>
+                  }
+                  @default {
+                    <td colspan="3" class="text-muted">Sin horario</td>
+                  }
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+
+        @if (hasTentative()) {
+          <p class="form-hint"><span class="tentative">*</span> Hora tentativa: la hora de comida puede cambiar; confírmala con tu encargado.</p>
+        }
+        @if (updated(s)) {
+          <p class="form-hint">Actualizado el {{ updated(s) }}</p>
+        }
+
+        @if (shareMessage()) {
+          <div class="alert alert-danger" role="alert">{{ shareMessage() }}</div>
+        }
+        <button type="button" class="btn btn-primary share" [disabled]="sharing()" (click)="share()">
+          {{ sharing() ? 'Preparando…' : 'Compartir' }}
+        </button>
+      </div>
+    </section>
+  } @else {
+    <section class="card">
+      <div class="card-body empty" role="status">
+        <p>{{ emptyMessage() }}</p>
+      </div>
+    </section>
+  }
+</main>

@@ -111,7 +111,11 @@ func (s *spa) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
-	if name == "" || name == indexFile {
+	if name == indexFile {
+		s.serveShellIndex(w, r)
+		return
+	}
+	if name == "" {
 		s.serveIndex(w, r)
 		return
 	}
@@ -164,6 +168,30 @@ func (s *spa) serveIndex(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, _ = w.Write(injectNonce(s.index, nonce))
+}
+
+// serveShellIndex answers an explicit /index.html, the URL the service worker
+// precaches. The worker checks each file against the hash in ngsw.json, which
+// was computed on the file as built, so this copy is the file byte for byte:
+// the marker stays in the body. The worker keeps the response with its
+// headers, so the CSP names the marker as the nonce and the cached copy is
+// self-consistent offline. The page the browser loads (/ or any route) always
+// gets a fresh random nonce; ngsw-config.json sets navigationRequestStrategy
+// "freshness" so the worker prefers it and uses this copy only without network.
+func (s *spa) serveShellIndex(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	if s.nonce != nil {
+		if n := s.nonce(r); n != "" {
+			csp := strings.ReplaceAll(h.Get("Content-Security-Policy"), "'nonce-"+n+"'", "'nonce-"+NonceMarker+"'")
+			h.Set("Content-Security-Policy", csp)
+		}
+	}
+	h.Set("Cache-Control", "no-cache")
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	if r.Method == http.MethodHead {
+		return
+	}
+	_, _ = w.Write(s.index)
 }
 
 // injectNonce fills the marker and adds the nonce to every script and style

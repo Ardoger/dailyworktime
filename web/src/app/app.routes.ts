@@ -1,6 +1,7 @@
 import { Routes } from '@angular/router';
 
 import { adminGuard } from './core/auth/admin.guard';
+import { employeeGuard } from './core/auth/employee.guard';
 
 // Paths are in Spanish so they never clash with the /api routes that share the origin.
 // `bare` routes render without the admin layout (sidebar, topnav).
@@ -11,6 +12,13 @@ export const routes: Routes = [
     title: 'Entrar · Horarios',
     data: { bare: true },
     loadComponent: () => import('./pages/login/login.page').then((m) => m.LoginPage),
+  },
+  {
+    path: 'mi-horario',
+    title: 'Mi horario · Horarios',
+    data: { bare: true },
+    canActivate: [employeeGuard],
+    loadComponent: () => import('./pages/my-schedule/my-schedule.page').then((m) => m.MySchedulePage),
   },
   {
     path: 'inicio',
