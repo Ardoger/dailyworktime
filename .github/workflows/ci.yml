@@ -105,7 +105,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
       # Both architectures of the production image (the VM is arm64); nothing is pushed.
       - name: Build linux/amd64 and linux/arm64 (no push)
         uses: docker/build-push-action@v6
