@@ -60,7 +60,9 @@ func (f *fakeSender) photos() []sentPhoto {
 
 // lateRenderer is the jobs.Renderer whose service needs the store, which
 // exists only once the environment is built.
-type lateRenderer struct{ svc atomic.Pointer[render.Service] }
+type lateRenderer struct {
+	svc atomic.Pointer[render.Service]
+}
 
 func (l *lateRenderer) EnsureEmployee(ctx context.Context, week time.Time, id int64) (string, error) {
 	return l.svc.Load().EnsureEmployee(ctx, week, id)

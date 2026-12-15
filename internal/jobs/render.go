@@ -34,16 +34,18 @@ type RenderArgs struct {
 // Kind names the job in river_job.
 func (RenderArgs) Kind() string { return "render" }
 
-// InsertOpts keeps one waiting render per person and week. A running one does
-// not count: a newer publication queues another, which renders only if the
-// content changed.
+// InsertOpts keeps one live render per person and week. River requires the
+// running state in a custom ByState; a render that was already running when
+// a newer version is published is covered by the deliveries and the download,
+// which render on demand.
 func (RenderArgs) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{
 		MaxAttempts: renderAttempts,
 		UniqueOpts: river.UniqueOpts{
 			ByArgs: true,
 			ByState: []rivertype.JobState{
-				rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRetryable, rivertype.JobStateScheduled,
+				rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRetryable,
+				rivertype.JobStateRunning, rivertype.JobStateScheduled,
 			},
 		},
 	}
