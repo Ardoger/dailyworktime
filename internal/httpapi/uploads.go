@@ -52,6 +52,7 @@ const (
 // Enqueuer adds jobs inside the caller's transaction (a *jobs.Client).
 type Enqueuer interface {
 	EnqueueExtract(ctx context.Context, tx pgx.Tx, uploadID int64) error
+	EnqueuePublish(ctx context.Context, tx pgx.Tx, uploadID, adminID int64) error
 }
 
 // imageKind is one accepted image type: what http.DetectContentType says,
@@ -80,6 +81,10 @@ func (u *uploadsAPI) routes(r chi.Router) {
 	r.Post("/uploads", u.create)
 	r.Get("/uploads", u.list)
 	r.Get("/uploads/{id}", u.get)
+	r.Put("/uploads/{id}/cells", u.putCells)
+	r.Put("/uploads/{id}/rows", u.putRows)
+	r.Put("/uploads/{id}/week", u.putWeek)
+	r.Post("/uploads/{id}/publish", u.publish)
 }
 
 type uploadJSON struct {
@@ -322,10 +327,5 @@ func (u *uploadsAPI) get(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	x, err := u.st.Upload(r.Context(), id)
-	if err != nil {
-		storeFail(w, r, err, storeMsgs{})
-		return
-	}
-	writeJSON(w, http.StatusOK, uploadResponse(x))
+	u.writeDetail(w, r, id, http.StatusOK)
 }

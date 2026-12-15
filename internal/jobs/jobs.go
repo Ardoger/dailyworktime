@@ -28,8 +28,9 @@ const (
 
 // Config are the collaborators of the workers.
 type Config struct {
-	// Store moves each upload through its statuses (a *store.Store).
-	Store uploadStore
+	// Store moves each upload through its statuses and saves the published
+	// schedules (a *store.Store).
+	Store jobStore
 	// Originals reads the uploaded images (an *os.Root on STORAGE_DIR).
 	Originals Originals
 	// Extractor finds the grid and colors; nil uses extract.GridExtractor.
@@ -37,7 +38,16 @@ type Config struct {
 	// Reader reads the text with Claude. nil (no ANTHROPIC_API_KEY) leaves
 	// the text for the admin to capture in the review.
 	Reader vision.Reader
-	Logger *slog.Logger
+	// AfterPublish runs once a version is published; nil does nothing yet
+	// (rendering and deliveries plug in here).
+	AfterPublish AfterPublish
+	Logger       *slog.Logger
+}
+
+// jobStore is what the workers of all the jobs need from the store.
+type jobStore interface {
+	uploadStore
+	publishStore
 }
 
 // Client enqueues jobs and, once started, works them.
@@ -62,6 +72,8 @@ func New(pool *pgxpool.Pool, cfg Config) (*Client, error) {
 		store: cfg.Store, originals: cfg.Originals, extractor: cfg.Extractor, reader: cfg.Reader, logger: cfg.Logger,
 	})
 
+	river.AddWorker(workers, &publishWorker{store: cfg.Store, after: cfg.AfterPublish, logger: cfg.Logger})
+
 	rc, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Queues:     map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: defaultWorkers}},
 		Workers:    workers,
@@ -75,6 +87,15 @@ func New(pool *pgxpool.Pool, cfg Config) (*Client, error) {
 		return nil, fmt.Errorf("river client: %w", err)
 	}
 	return &Client{river: rc}, nil
+}
+
+// EnqueuePublish adds the publish job of an upload inside tx; adminID is who
+// asked for it.
+func (c *Client) EnqueuePublish(ctx context.Context, tx pgx.Tx, uploadID, adminID int64) error {
+	if _, err := c.river.InsertTx(ctx, tx, PublishArgs{UploadID: uploadID, AdminID: adminID}, nil); err != nil {
+		return fmt.Errorf("insert publish job: %w", err)
+	}
+	return nil
 }
 
 // Start begins working jobs. Cancelling ctx is a hard stop: use Stop.

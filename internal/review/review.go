@@ -91,8 +91,8 @@ type Row struct {
 	// other kinds.
 	Cells []Cell
 
-	// label names the person in conflicts: the catalog name if matched.
-	label string
+	// Label names the person in conflicts: the catalog name if matched.
+	Label string
 }
 
 // Cell is one day of an employee row.
@@ -105,6 +105,8 @@ type Cell struct {
 	MutatorCode string
 	Confidence  *float64
 	Warnings    []string
+	// CorrectedByAdmin marks a cell the admin edited in the review.
+	CorrectedByAdmin bool
 	// ParseError is the rules engine's reason when the cell cannot be read.
 	ParseError string
 	// Draft is the computed day; nil when ParseError is set.
@@ -383,7 +385,7 @@ func matchNames(rows []Row, cat Catalog) {
 			r.ZoneName, r.ZoneID = zoneName, zoneID
 
 		case KindEmployee:
-			r.label = r.RawName
+			r.Label = r.RawName
 			if !inZone {
 				r.warn("Colaborador sin zona: falta una fila de zona encima.")
 				continue
@@ -404,7 +406,7 @@ func matchNames(rows []Row, cat Catalog) {
 				r.warn("Colaborador nuevo: «%s» no está en %s; dalo de alta o elige a quién corresponde.", r.RawName, zoneName)
 			case 1:
 				e := found[0]
-				r.EmployeeID, r.label = &e.ID, e.Name
+				r.EmployeeID, r.Label =&e.ID, e.Name
 				if !e.Active {
 					r.warn("%s está inactivo.", e.Name)
 				}
@@ -417,6 +419,18 @@ func matchNames(rows []Row, cat Catalog) {
 			}
 		}
 	}
+}
+
+// Redraft computes again the drafts and the conflicts of rows after the admin
+// corrected them. Every cell starts clean, so a corrected one does not keep a
+// stale reason.
+func Redraft(rows []Row, rules schedule.Rules) []Conflict {
+	for i := range rows {
+		for j := range rows[i].Cells {
+			rows[i].Cells[j].ParseError, rows[i].Cells[j].Draft = "", nil
+		}
+	}
+	return draft(rows, rules)
 }
 
 // draft evaluates every employee cell with the rules and computes the
@@ -435,7 +449,7 @@ func draft(rows []Row, rules schedule.Rules) []Conflict {
 		if r.Kind != KindEmployee {
 			continue
 		}
-		week := schedule.Row{Name: r.label}
+		week := schedule.Row{Name: r.Label}
 		for d := range r.Cells {
 			c := &r.Cells[d]
 			res, err := schedule.Evaluate(c.Day, schedule.CellInput{Text: c.RawText, MutatorCode: c.MutatorCode}, rules)

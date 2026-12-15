@@ -155,6 +155,9 @@ func NewRouter(d Deps) http.Handler {
 			if d.Config != nil {
 				(&configAPI{st: d.Config}).routes(r)
 			}
+			if d.Config != nil {
+				(&weeksAPI{st: d.Config}).routes(r)
+			}
 			if d.Config != nil && d.Jobs != nil && d.Storage != nil {
 				(&uploadsAPI{
 					st: d.Config, jobs: d.Jobs, storage: d.Storage, now: now, logger: d.Logger,

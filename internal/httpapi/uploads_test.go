@@ -42,11 +42,31 @@ type uploadEnv struct {
 // unstarted River client that only inserts jobs.
 func newUploadEnv(t *testing.T, at time.Time, mod func(*Deps)) *uploadEnv {
 	t.Helper()
+	return newUploadEnvWith(t, at, mod, jobs.Config{}, false)
+}
+
+// newUploadEnvWith also takes the jobs configuration (Store and Logger are
+// filled in) and, with start, runs the workers until the test ends.
+func newUploadEnvWith(t *testing.T, at time.Time, mod func(*Deps), cfg jobs.Config, start bool) *uploadEnv {
+	t.Helper()
 	pool := storetest.Pool(t)
 	st := store.New(pool)
-	q, err := jobs.New(pool, jobs.Config{Store: st, Logger: quietLogger})
+	cfg.Store, cfg.Logger = st, quietLogger
+	q, err := jobs.New(pool, cfg)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if start {
+		if err := q.Start(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := q.Stop(ctx); err != nil {
+				t.Error(err)
+			}
+		})
 	}
 	dir := t.TempDir()
 	root, err := os.OpenRoot(dir)
