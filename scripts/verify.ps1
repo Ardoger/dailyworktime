@@ -36,6 +36,18 @@ $edge = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
 if (-not $env:CHROME_BIN -and (Test-Path $edge)) { $env:CHROME_BIN = $edge }
 if (-not $env:CHROMIUM_PATH -and $env:CHROME_BIN) { $env:CHROMIUM_PATH = $env:CHROME_BIN }
 
+# OCR (internal/ocr): Tesseract from its Windows install folder when it is not on PATH, and
+# the language data (eng, spa) from the user's tessdata folder when Program Files lacks spa.
+if (-not (Get-Command tesseract -ErrorAction SilentlyContinue)) {
+    $tessDir = 'C:\Program Files\Tesseract-OCR'
+    if (Test-Path (Join-Path $tessDir 'tesseract.exe')) { $env:PATH = $tessDir + ';' + $env:PATH }
+}
+if (-not $env:TESSDATA_PREFIX) {
+    $userTess = Join-Path $env:USERPROFILE 'tessdata'
+    if (Test-Path (Join-Path $userTess 'spa.traineddata')) { $env:TESSDATA_PREFIX = $userTess }
+}
+if (Get-Command tesseract -ErrorAction SilentlyContinue) { Write-Host '== tesseract found: OCR tests run' } else { Write-Host '== tesseract not found: OCR tests skip' }
+
 if (Test-Path web/package.json) {
     Push-Location web
     try {
