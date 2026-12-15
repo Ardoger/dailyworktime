@@ -60,9 +60,11 @@ func (PublishArgs) InsertOpts() river.InsertOpts {
 
 type publishWorker struct {
 	river.WorkerDefaults[PublishArgs]
-	store  publishStore
-	after  AfterPublish
-	logger *slog.Logger
+	store publishStore
+	after AfterPublish
+	// renders queues the image of each person once published.
+	renders bool
+	logger  *slog.Logger
 }
 
 // Work builds the version of the upload's week with the current rules and
@@ -122,6 +124,13 @@ func (w *publishWorker) Work(ctx context.Context, job *river.Job[PublishArgs]) e
 	w.logger.InfoContext(ctx, "publish: schedule published", "upload_id", id, "week", saved.WeekStart.Format("2006-01-02"),
 		"version", saved.Version, "changed_employees", len(saved.ChangedEmployeeIDs))
 
+	if w.renders {
+		// Returning the error retries the job: saving again finds the version
+		// this job already saved and only the queueing runs again.
+		if err := enqueueRenders(ctx, saved.WeekStart, ns.Days); err != nil {
+			return err
+		}
+	}
 	if w.after != nil {
 		if err := w.after(ctx, saved); err != nil {
 			w.logger.ErrorContext(ctx, "publish: after-publish hook failed", "schedule_id", saved.ID, "error", err)

@@ -14,6 +14,7 @@ import (
 	"github.com/Ardoger/dailyworktime/internal/config"
 	"github.com/Ardoger/dailyworktime/internal/httpapi"
 	"github.com/Ardoger/dailyworktime/internal/jobs"
+	"github.com/Ardoger/dailyworktime/internal/render"
 	"github.com/Ardoger/dailyworktime/internal/store"
 	"github.com/Ardoger/dailyworktime/internal/vision"
 )
@@ -65,7 +66,15 @@ func runServe(ctx context.Context, cfg config.Config, args []string, _ io.Writer
 	}
 
 	st := store.New(pool)
-	queue, err := jobs.New(pool, jobs.Config{Store: st, Originals: storage, Reader: reader, Logger: slog.Default()})
+	// One headless Chromium, started on the first image, renders the PNGs
+	// under STORAGE_DIR/renders. Without CHROMIUM_PATH chromedp looks for
+	// Chrome or Chromium in the usual places.
+	browser := render.NewBrowser(cfg.ChromiumPath, render.DefaultCaptureTimeout)
+	defer browser.Close()
+	renders := render.NewService(st, browser, storage, slog.Default())
+	queue, err := jobs.New(pool, jobs.Config{
+		Store: st, Originals: storage, Reader: reader, Renderer: renders, Logger: slog.Default(),
+	})
 	if err != nil {
 		return err
 	}
@@ -79,6 +88,7 @@ func runServe(ctx context.Context, cfg config.Config, args []string, _ io.Writer
 		TrustedProxies: cfg.TrustedProxies,
 		Jobs:           queue,
 		Storage:        storage,
+		Renders:        renders,
 	})
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
