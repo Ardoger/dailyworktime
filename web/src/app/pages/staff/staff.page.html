@@ -96,7 +96,13 @@
                 <input type="checkbox" [attr.aria-label]="'Activo ' + e.display_name" [checked]="e.active"
                   (change)="setEmployee(e.id, { active: checked($event) })" />
               </td>
-              <td><span class="text-muted">Próximamente</span></td>
+              <td>
+                @if (isLinked(e.id)) {
+                  <span class="badge badge-success">Vinculado</span>
+                } @else {
+                  <span class="text-muted">—</span>
+                }
+              </td>
               <td><button type="button" class="btn btn-sm btn-primary" [disabled]="busy()" (click)="saveEmployee(e)">Guardar</button></td>
             </tr>
           }
@@ -136,6 +142,74 @@
         </tbody>
       </table>
     </div>
-    <p class="form-hint">Desactivar a un colaborador conserva su historial. Las vinculaciones de Telegram llegan más adelante.</p>
+    <p class="form-hint">Desactivar a un colaborador conserva su historial.</p>
+  </section>
+
+  <section class="card" aria-labelledby="sec-links">
+    <h2 id="sec-links" class="card-title">Vinculaciones de Telegram</h2>
+    @if (linkError()) {
+      <div class="alert alert-danger" role="alert">{{ linkError() }}</div>
+    }
+    <h3 class="links-title">Pendientes</h3>
+    @if (pending().length === 0) {
+      <p class="text-muted">No hay solicitudes pendientes.</p>
+    } @else {
+      <div class="table-scroll">
+        <table class="table table-dense" aria-label="Solicitudes pendientes">
+          <thead>
+            <tr>
+              <th scope="col">Colaborador</th>
+              <th scope="col">Zona</th>
+              <th scope="col">Solicitada</th>
+              <th scope="col">Vence</th>
+              <th scope="col"><span class="visually-hidden">Acciones</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (l of pending(); track l.id) {
+              <tr>
+                <td>{{ l.employee }}</td>
+                <td>{{ l.zone }}</td>
+                <td>{{ l.requested_at | date: 'dd/MM/yyyy HH:mm' }}</td>
+                <td>{{ l.expires_at | date: 'dd/MM/yyyy HH:mm' }}</td>
+                <td class="actions">
+                  <button type="button" class="btn btn-sm btn-primary" [disabled]="busy()" (click)="decide(l, true)">Aprobar</button>
+                  <button type="button" class="btn btn-sm" [disabled]="busy()" (click)="decide(l, false)">Rechazar</button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+    <h3 class="links-title">Vinculadas</h3>
+    @if (linked().length === 0) {
+      <p class="text-muted">Nadie está vinculado todavía.</p>
+    } @else {
+      <div class="table-scroll">
+        <table class="table table-dense" aria-label="Vinculaciones activas">
+          <thead>
+            <tr>
+              <th scope="col">Colaborador</th>
+              <th scope="col">Zona</th>
+              <th scope="col">Desde</th>
+              <th scope="col"><span class="visually-hidden">Acciones</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (l of linked(); track l.id) {
+              <tr>
+                <td>{{ l.employee }}</td>
+                <td>{{ l.zone }}</td>
+                <td>{{ l.decided_at | date: 'dd/MM/yyyy' }}</td>
+                <td class="actions">
+                  <button type="button" class="btn btn-sm" [disabled]="busy()" (click)="unlink(l)">Desvincular</button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
   </section>
 }

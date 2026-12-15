@@ -51,13 +51,24 @@ func cellsOf(texts ...string) []store.UploadCell {
 // default rules there is no conflict in the draft.
 func newReviewEnv(t *testing.T, newcomer bool) *reviewEnv {
 	t.Helper()
+	return newReviewEnvWith(t, newcomer, nil)
+}
+
+// newReviewEnvWith also lets the test change the jobs configuration (the
+// renderer and sender of the deliveries, say).
+func newReviewEnvWith(t *testing.T, newcomer bool, mod func(*jobs.Config)) *reviewEnv {
+	t.Helper()
 	hook := make(chan store.Schedule, 8)
-	env := newUploadEnvWith(t, mexicoCity(t, 2026, time.December, 13, 17), nil, jobs.Config{
+	cfg := jobs.Config{
 		AfterPublish: func(_ context.Context, s store.Schedule) error {
 			hook <- s
 			return nil
 		},
-	}, true)
+	}
+	if mod != nil {
+		mod(&cfg)
+	}
+	env := newUploadEnvWith(t, mexicoCity(t, 2026, time.December, 13, 17), nil, cfg, true)
 	ctx := context.Background()
 
 	zones, err := env.st.Zones(ctx)

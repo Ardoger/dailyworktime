@@ -152,10 +152,11 @@ func (s *Store) RequestTelegramLink(ctx context.Context, l TelegramLink) (Telegr
 }
 
 // DecideTelegramLink approves or rejects the pending request id as adminID
-// at now and audits the decision. ErrNotFound, ErrLinkNotPending and
-// ErrLinkExpired (the request is then closed as expired) leave it undecided;
-// ErrDuplicate means the employee got another approved link meanwhile.
-func (s *Store) DecideTelegramLink(ctx context.Context, id, adminID int64, approve bool, now time.Time) (TelegramLink, error) {
+// at now and audits the decision; via says where it was made ("telegram" or
+// "web"). ErrNotFound, ErrLinkNotPending and ErrLinkExpired (the request is
+// then closed as expired) leave it undecided; ErrDuplicate means the
+// employee got another approved link meanwhile.
+func (s *Store) DecideTelegramLink(ctx context.Context, id, adminID int64, approve bool, via string, now time.Time) (TelegramLink, error) {
 	var out TelegramLink
 	expired := false
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
@@ -184,7 +185,7 @@ func (s *Store) DecideTelegramLink(ctx context.Context, id, adminID int64, appro
 		out = l
 		return insertAudit(ctx, tx, AuditEntry{
 			AdminID: &adminID, Action: action, Target: target("telegram_link", id),
-			Detail: map[string]any{"employee_id": l.EmployeeID, "telegram_user_id": l.TelegramUserID, "via": "telegram"},
+			Detail: map[string]any{"employee_id": l.EmployeeID, "telegram_user_id": l.TelegramUserID, "via": via},
 		})
 	})
 	switch {

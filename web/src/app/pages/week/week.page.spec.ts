@@ -83,8 +83,27 @@ describe('WeekPage', () => {
   }
 
   beforeEach(async () => {
-    weeks = jasmine.createSpyObj<WeeksService>('WeeksService', ['get', 'recalculate', 'png', 'zip']);
+    weeks = jasmine.createSpyObj<WeeksService>('WeeksService', ['get', 'recalculate', 'png', 'zip', 'deliveries']);
     weeks.get.and.resolveTo(week());
+    weeks.deliveries.and.resolveTo({
+      week_start: '2026-12-07',
+      version: 2,
+      people: [
+        { employee_id: 10, name: 'German', zone: 'Zona 2', changed: true, linked: true, status: 'sent', attempts: 1, sent_at: null, error: '' },
+        {
+          employee_id: 11,
+          name: 'Ana',
+          zone: 'Zona 2',
+          changed: true,
+          linked: true,
+          status: 'failed',
+          attempts: 2,
+          sent_at: null,
+          error: 'falló el envío: <b>x</b>',
+        },
+        { employee_id: 12, name: 'Luis', zone: 'Zona 2', changed: false, linked: false, status: 'unchanged', attempts: 0, sent_at: null, error: '' },
+      ],
+    });
     weeks.png.and.resolveTo(new Blob(['png'], { type: 'image/png' }));
     weeks.zip.and.resolveTo(new Blob(['zip'], { type: 'application/zip' }));
     const catalog = {
@@ -113,6 +132,16 @@ describe('WeekPage', () => {
     // The ⚠ sits in the day of the conflict, per person.
     const firstRow = el.querySelector('table.grid tbody tr')!;
     expect(firstRow.querySelectorAll('td.has-conflict').length).toBe(7);
+  });
+
+  it('shows the Telegram delivery state of each person, errors as text', () => {
+    const rows = Array.from(el.querySelectorAll('table.deliveries tbody tr')).map((r) => r.textContent ?? '');
+    expect(rows.length).toBe(3);
+    expect(rows[0]).toContain('Enviado');
+    expect(rows[1]).toContain('Falló, se reintenta');
+    expect(rows[1]).toContain('<b>x</b>');
+    expect(el.querySelector('table.deliveries b')).toBeNull();
+    expect(rows[2]).toContain('Sin cambios');
   });
 
   it('shows the ⚠ only on the day that has the conflict', async () => {

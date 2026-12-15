@@ -54,6 +54,9 @@ type Deps struct {
 	// Renders serves the PNG and ZIP downloads of the published weeks; nil
 	// leaves those routes unregistered.
 	Renders *render.Service
+	// Links tells an employee on Telegram that an admin decided on their
+	// link; nil when the bot is off.
+	Links LinkNotifier
 	// UploadLimit is uploads per hour and admin; 0 uses the default.
 	UploadLimit int
 	// TrustedProxies may set X-Forwarded-For (TRUSTED_PROXY).
@@ -162,6 +165,9 @@ func NewRouter(d Deps) http.Handler {
 			}
 			if d.Config != nil {
 				(&weeksAPI{st: d.Config}).routes(r)
+			}
+			if d.Config != nil {
+				(&linksAPI{st: d.Config, notify: d.Links, now: now, logger: d.Logger}).routes(r)
 			}
 			if d.Renders != nil {
 				(&rendersAPI{svc: d.Renders, logger: d.Logger}).routes(r)

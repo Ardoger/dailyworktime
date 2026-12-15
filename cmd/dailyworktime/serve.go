@@ -70,11 +70,30 @@ func runServe(ctx context.Context, cfg config.Config, args []string, _ io.Writer
 	browser := render.NewBrowser(cfg.ChromiumPath, cfg.ChromiumNoSandbox, render.DefaultCaptureTimeout)
 	defer browser.Close()
 	renders := render.NewService(st, browser, storage, slog.Default())
-	queue, err := jobs.New(pool, jobs.Config{
-		Store: st, Originals: storage, Reader: reader, Renderer: renders, Logger: slog.Default(),
-	})
+	// The Telegram client exists before the queue: the deliver job sends the
+	// PNGs through it. It only connects once startTelegram runs it.
+	var tgClient *telegram.APIClient
+	jobCfg := jobs.Config{Store: st, Originals: storage, Reader: reader, Renderer: renders, Logger: slog.Default()}
+	if cfg.TelegramBotToken != "" {
+		tgClient = telegram.NewAPIClient(cfg.TelegramBotToken, slog.Default())
+		jobCfg.Sender = tgClient
+	}
+	queue, err := jobs.New(pool, jobCfg)
 	if err != nil {
 		return err
+	}
+	var tbot *telegram.Bot
+	var links httpapi.LinkNotifier
+	if tgClient != nil {
+		tbot = telegram.New(telegram.Config{
+			Client:    tgClient,
+			Store:     st,
+			Uploads:   intake.New(st, queue.EnqueueExtract, storage, nil, slog.Default()),
+			Renders:   renders,
+			PublicURL: cfg.PublicURL,
+			Logger:    slog.Default(),
+		})
+		links = tbot
 	}
 	handler := httpapi.NewRouter(httpapi.Deps{
 		Logger:         slog.Default(),
@@ -87,6 +106,7 @@ func runServe(ctx context.Context, cfg config.Config, args []string, _ io.Writer
 		Jobs:           queue,
 		Storage:        storage,
 		Renders:        renders,
+		Links:          links,
 	})
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
@@ -104,7 +124,7 @@ func runServe(ctx context.Context, cfg config.Config, args []string, _ io.Writer
 	if err := queue.Start(context.WithoutCancel(ctx)); err != nil {
 		return err
 	}
-	botDone := startTelegram(ctx, cfg, st, queue, storage, renders)
+	botDone := startTelegram(ctx, tgClient, tbot)
 	errc := make(chan error, 1)
 	go func() {
 		slog.InfoContext(ctx, "listening", "addr", cfg.HTTPAddr, "public_url", cfg.PublicURL)
@@ -145,26 +165,17 @@ func runServe(ctx context.Context, cfg config.Config, args []string, _ io.Writer
 	return nil
 }
 
-// startTelegram runs the bot on long polling when TELEGRAM_BOT_TOKEN is set
-// and returns a channel closed once it stopped (at once without a token).
-// Images sent to the bot go through the same intake as the web uploads.
-func startTelegram(ctx context.Context, cfg config.Config, st *store.Store, queue *jobs.Client, storage *os.Root,
-	renders *render.Service) <-chan struct{} {
+// startTelegram runs the bot on long polling when there is one (it exists
+// only with TELEGRAM_BOT_TOKEN) and returns a channel closed once it stopped
+// (at once without a bot). Images sent to the bot go through the same intake
+// as the web uploads.
+func startTelegram(ctx context.Context, client *telegram.APIClient, tbot *telegram.Bot) <-chan struct{} {
 	done := make(chan struct{})
-	if cfg.TelegramBotToken == "" {
+	if client == nil {
 		slog.InfoContext(ctx, "TELEGRAM_BOT_TOKEN not set: the Telegram bot is off")
 		close(done)
 		return done
 	}
-	client := telegram.NewAPIClient(cfg.TelegramBotToken, slog.Default())
-	tbot := telegram.New(telegram.Config{
-		Client:    client,
-		Store:     st,
-		Uploads:   intake.New(st, queue.EnqueueExtract, storage, nil, slog.Default()),
-		Renders:   renders,
-		PublicURL: cfg.PublicURL,
-		Logger:    slog.Default(),
-	})
 	go func() {
 		defer close(done)
 		client.Run(ctx, tbot.Handle)

@@ -128,6 +128,45 @@
     </section>
   }
 
+  @if (published) {
+    <section class="card" aria-labelledby="sec-deliveries">
+      <h2 id="sec-deliveries" class="card-title">Envíos por Telegram</h2>
+      @if (deliveriesError()) {
+        <p class="text-muted" role="alert">{{ deliveriesError() }}</p>
+      } @else if (deliveries().length === 0) {
+        <p class="text-muted">Sin información de envíos.</p>
+      } @else {
+        <div class="table-scroll">
+          <table class="table table-dense deliveries">
+            <thead>
+              <tr>
+                <th>Colaborador</th>
+                <th>Zona</th>
+                <th>Estado</th>
+                <th>Intentos</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (p of deliveries(); track p.employee_id) {
+                <tr>
+                  <td>{{ p.name }}</td>
+                  <td>{{ p.zone }}</td>
+                  <td>
+                    {{ deliveryLabel(p) }}
+                    @if (p.error) {
+                      <span class="delivery-error">{{ p.error }}</span>
+                    }
+                  </td>
+                  <td>{{ p.attempts || '—' }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </section>
+  }
+
   @if (selected(); as e) {
     <section class="card" aria-labelledby="sec-person">
       <h2 id="sec-person" class="card-title">{{ e.name }} <span class="text-muted">· {{ selectedZone() }}</span></h2>

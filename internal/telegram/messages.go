@@ -44,6 +44,7 @@ const (
 	msgDecidedAdmin  = "Solicitud #%d %s: %s (%s)."
 	msgLinkOK        = "Tu vinculación como %s fue aprobada. Usa /horario para ver tu horario."
 	msgLinkNo        = "Tu solicitud de vinculación como %s fue rechazada. Si es un error, habla con un administrador."
+	msgLinkEnded     = "Un administrador quitó tu vinculación como %s. Ya no recibirás tu horario aquí; pide /vincular si fue un error."
 
 	// Uploads.
 	msgImageNotAdmin  = "Solo un administrador puede enviar la imagen del horario."

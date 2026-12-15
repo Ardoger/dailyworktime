@@ -219,7 +219,7 @@ func (b *Bot) decide(ctx context.Context, c *Callback, linkID int64, approve boo
 		b.answer(ctx, c.ID, msgInternal)
 		return
 	}
-	l, err := b.st.DecideTelegramLink(ctx, linkID, admin.ID, approve, b.now())
+	l, err := b.st.DecideTelegramLink(ctx, linkID, admin.ID, approve, "telegram", b.now())
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		b.answer(ctx, c.ID, msgLinkGone)
@@ -246,6 +246,23 @@ func (b *Bot) decide(ctx context.Context, c *Callback, linkID int64, approve boo
 	b.answer(ctx, c.ID, verdict)
 	b.send(ctx, c.From.ID, fmt.Sprintf(msgDecidedAdmin, l.ID, strings.ToLower(verdict), l.EmployeeName, l.ZoneName), nil)
 	b.send(ctx, l.ChatID, fmt.Sprintf(notice, l.EmployeeName), nil)
+}
+
+// NotifyLink tells the employee about a decision an admin made on the web:
+// approved, rejected or ended. A failure is only logged.
+func (b *Bot) NotifyLink(ctx context.Context, l store.TelegramLink) {
+	var text string
+	switch l.Status {
+	case store.LinkApproved:
+		text = msgLinkOK
+	case store.LinkRejected:
+		text = msgLinkNo
+	case store.LinkRevoked:
+		text = msgLinkEnded
+	default:
+		return
+	}
+	b.send(ctx, l.ChatID, fmt.Sprintf(text, l.EmployeeName), nil)
 }
 
 // unlink ends the user's link or cancels their pending request.

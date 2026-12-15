@@ -69,6 +69,27 @@ export interface WeekDetail {
   zones: WeekZone[];
 }
 
+/** `unchanged` and `no_link` are not stored: nothing was queued for that person. */
+export type DeliveryStatus = 'pending' | 'sent' | 'failed' | 'skipped' | 'unchanged' | 'no_link';
+
+export interface PersonDelivery {
+  employee_id: number;
+  name: string;
+  zone: string;
+  changed: boolean;
+  linked: boolean;
+  status: DeliveryStatus;
+  attempts: number;
+  sent_at: string | null;
+  error: string;
+}
+
+export interface WeekDeliveries {
+  week_start: string;
+  version: number;
+  people: PersonDelivery[];
+}
+
 /** Calls of /api/admin/weeks: the schedules, their recalculation and the PNG/ZIP downloads. */
 @Injectable({ providedIn: 'root' })
 export class WeeksService {
@@ -86,6 +107,11 @@ export class WeeksService {
   /** Saves a new draft version computed with the current rules. */
   recalculate(start: string): Promise<WeekDetail> {
     return firstValueFrom(this.api.post<WeekDetail>(`/admin/weeks/${encodeURIComponent(start)}/recalculate`, {}));
+  }
+
+  /** Telegram delivery of the newest published version, per person. */
+  deliveries(start: string): Promise<WeekDeliveries> {
+    return firstValueFrom(this.api.get<WeekDeliveries>(`/admin/weeks/${encodeURIComponent(start)}/deliveries`));
   }
 
   png(start: string, employeeId: number): Promise<Blob> {

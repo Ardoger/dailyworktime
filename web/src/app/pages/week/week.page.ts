@@ -4,7 +4,23 @@ import { Router, RouterLink } from '@angular/router';
 
 import { errorMessage } from '../../core/api/api-error';
 import { CatalogService } from '../../core/catalog/catalog.service';
-import { WeekDay, WeekDetail, WeekEmployee, WeeksService } from '../../core/weeks/weeks.service';
+import {
+  DeliveryStatus,
+  PersonDelivery,
+  WeekDay,
+  WeekDetail,
+  WeekEmployee,
+  WeeksService,
+} from '../../core/weeks/weeks.service';
+
+const DELIVERY_LABELS: Record<DeliveryStatus, string> = {
+  pending: 'Pendiente',
+  sent: 'Enviado',
+  failed: 'Falló, se reintenta',
+  skipped: 'Omitido',
+  unchanged: 'Sin cambios',
+  no_link: 'Sin vínculo de Telegram',
+};
 
 const DAY_NAMES = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
@@ -42,6 +58,8 @@ export class WeekPage {
   protected readonly selectedZone = signal('');
   protected readonly previewUrl = signal('');
   protected readonly previewError = signal('');
+  protected readonly deliveries = signal<PersonDelivery[]>([]);
+  protected readonly deliveriesError = signal('');
   private readonly mutatorColors = signal<Record<string, string>>({});
 
   constructor() {
@@ -63,11 +81,30 @@ export class WeekPage {
     try {
       const [detail] = await Promise.all([this.weeks.get(start, version), this.loadMutators()]);
       this.detail.set(detail);
+      await this.loadDeliveries(start, detail);
     } catch (err) {
       this.loadError.set(errorMessage(err));
     } finally {
       this.loading.set(false);
     }
+  }
+
+  /** Deliveries exist for the published version; a failure here must not hide the schedule. */
+  private async loadDeliveries(start: string, detail: WeekDetail): Promise<void> {
+    this.deliveries.set([]);
+    this.deliveriesError.set('');
+    if (detail.status !== 'published') {
+      return;
+    }
+    try {
+      this.deliveries.set((await this.weeks.deliveries(start)).people);
+    } catch (err) {
+      this.deliveriesError.set(errorMessage(err));
+    }
+  }
+
+  protected deliveryLabel(p: PersonDelivery): string {
+    return DELIVERY_LABELS[p.status] ?? p.status;
   }
 
   private async loadMutators(): Promise<void> {

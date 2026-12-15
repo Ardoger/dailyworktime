@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -18,9 +19,10 @@ import (
 const renderAttempts = 5
 
 // Renderer renders, when it changed, the PNG of an employee's published week
-// (a *render.Service).
+// and opens the file (a *render.Service).
 type Renderer interface {
 	EnsureEmployee(ctx context.Context, week time.Time, employeeID int64) (string, error)
+	Open(name string) (*os.File, error)
 }
 
 // RenderArgs is the render job of one person's week.
