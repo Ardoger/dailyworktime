@@ -53,7 +53,9 @@ var (
 // DuplicateError means the same image was already uploaded as upload ID.
 type DuplicateError struct{ ID int64 }
 
-func (e *DuplicateError) Error() string { return fmt.Sprintf("image already uploaded as upload %d", e.ID) }
+func (e *DuplicateError) Error() string {
+	return fmt.Sprintf("image already uploaded as upload %d", e.ID)
+}
 
 // QuotaError means the daily extraction cap is reached until Retry passes.
 type QuotaError struct{ Retry time.Duration }
