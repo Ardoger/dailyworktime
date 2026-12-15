@@ -1,0 +1,61 @@
+# Only what the Dockerfile copies is needed: web/ (sources and lockfile),
+# go.mod, go.sum, cmd/, internal/ and migrations/. Never secrets, data or
+# local builds.
+
+# VCS, CI and agent files
+.git
+.gitignore
+.gitleaksignore
+.github
+.claude
+CLAUDE.md
+AGENTS.md
+**/CLAUDE.md
+
+# Docs and reference copies
+docs
+_ref
+
+# Test data (the sample image is local only)
+testdata
+**/testdata
+
+# Secrets and local config
+.env
+.env.*
+**/.env
+**/.env.*
+*.pem
+*.key
+
+# Runtime data
+storage
+backups
+*.sql.gz
+*.dump
+
+# Dependencies and build output
+**/node_modules
+web/dist
+web/.angular
+web/coverage
+internal/webui/dist
+bin
+dist
+*.exe
+*.test
+*.out
+coverage*.txt
+
+# Not needed in the image
+deploy
+scripts
+Dockerfile
+.dockerignore
+
+# Editors and OS
+.vscode
+.idea
+**/.DS_Store
+**/Thumbs.db
+**/desktop.ini

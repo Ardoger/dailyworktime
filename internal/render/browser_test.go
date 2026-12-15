@@ -16,7 +16,7 @@ func TestCaptureReal(t *testing.T) {
 	if path == "" {
 		t.Skip("CHROMIUM_PATH not set")
 	}
-	b := NewBrowser(path, 60*time.Second)
+	b := NewBrowser(path, false, 60*time.Second)
 	t.Cleanup(b.Close)
 	html, err := HTML(germanPage(t))
 	if err != nil {

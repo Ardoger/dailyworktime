@@ -50,6 +50,10 @@ type Config struct {
 	SMTPPassword       string
 	SMTPFrom           string
 	ChromiumPath       string
+	// ChromiumNoSandbox starts Chromium with --no-sandbox. Only the Docker
+	// image sets it (CHROMIUM_NO_SANDBOX=true): Docker's default seccomp
+	// profile blocks the user namespaces Chromium's sandbox needs.
+	ChromiumNoSandbox bool
 	// TrustedProxies are the reverse proxies (IPs or CIDRs of TRUSTED_PROXY)
 	// whose X-Forwarded-For is believed; empty uses RemoteAddr only.
 	TrustedProxies []netip.Prefix
@@ -60,6 +64,7 @@ var Keys = []string{
 	"DATABASE_URL", "MIGRATE_DATABASE_URL", "HTTP_ADDR", "PUBLIC_URL", "STORAGE_DIR", "SESSION_SECRET",
 	"TEXT_READER", "TESSERACT_PATH", "ANTHROPIC_API_KEY", "CLAUDE_MODEL", "TELEGRAM_BOT_TOKEN",
 	"SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM", "CHROMIUM_PATH", "TRUSTED_PROXY",
+	"CHROMIUM_NO_SANDBOX",
 }
 
 // Load reads the configuration from the process environment.
@@ -101,6 +106,9 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		errs = append(errs, errors.New("SMTP_PORT must be a port number (1-65535)"))
 	}
 	c.SMTPPort = port
+	if c.ChromiumNoSandbox, err = strconv.ParseBool(get("CHROMIUM_NO_SANDBOX", "false")); err != nil {
+		errs = append(errs, errors.New("CHROMIUM_NO_SANDBOX must be true or false"))
+	}
 	if c.TextReader != TextReaderOCR && c.TextReader != TextReaderClaude {
 		errs = append(errs, errors.New("TEXT_READER must be ocr or claude"))
 	}
@@ -199,6 +207,7 @@ func (c Config) LogValue() slog.Value {
 		slog.String("SMTP_PASSWORD", redact(c.SMTPPassword)),
 		slog.String("SMTP_FROM", c.SMTPFrom),
 		slog.String("CHROMIUM_PATH", c.ChromiumPath),
+		slog.Bool("CHROMIUM_NO_SANDBOX", c.ChromiumNoSandbox),
 		slog.String("TRUSTED_PROXY", proxiesString(c.TrustedProxies)),
 	)
 }

@@ -56,10 +56,15 @@ func (s *renderSource) SaveRender(_ context.Context, r store.Render) (string, er
 	return prev, nil
 }
 
-type pngCapturer struct{ calls int }
+type pngCapturer struct {
+	calls int
+	// delay makes each capture as slow as a real browser on a busy server.
+	delay time.Duration
+}
 
 func (c *pngCapturer) Capture(context.Context, []byte) ([]byte, error) {
 	c.calls++
+	time.Sleep(c.delay)
 	var buf bytes.Buffer
 	_ = png.Encode(&buf, image.NewGray(image.Rect(0, 0, 1, 1)))
 	return buf.Bytes(), nil
@@ -203,5 +208,47 @@ func TestExportZip(t *testing.T) {
 
 	if rec := do(t, h, httptest.NewRequest(http.MethodGet, "/weeks/2026-12-21/export.zip", nil)); rec.Code != http.StatusNotFound {
 		t.Errorf("unpublished week = %d, want 404", rec.Code)
+	}
+}
+
+// TestExportZipOutlivesWriteTimeout renders a week that takes longer than the
+// server's WriteTimeout: the PNG route, which keeps that timeout, is cut,
+// while the ZIP route sets its own deadline and arrives whole.
+func TestExportZipOutlivesWriteTimeout(t *testing.T) {
+	const writeTimeout = 200 * time.Millisecond
+	get := func(t *testing.T, path string) (*http.Response, []byte, error) {
+		t.Helper()
+		svc, capt := newRenderService(t)
+		capt.delay = 2 * writeTimeout
+		srv := httptest.NewUnstartedServer(rendersRouter(svc))
+		srv.Config.WriteTimeout = writeTimeout
+		srv.Start()
+		t.Cleanup(srv.Close)
+		res, err := srv.Client().Get(srv.URL + path)
+		if err != nil {
+			return nil, nil, err
+		}
+		defer func() { _ = res.Body.Close() }()
+		body, err := io.ReadAll(res.Body)
+		return res, body, err
+	}
+
+	if res, _, err := get(t, "/weeks/2026-12-14/employees/1.png"); err == nil {
+		t.Fatalf("PNG slower than WriteTimeout arrived (status %d): the test no longer exercises the timeout", res.StatusCode)
+	}
+
+	res, body, err := get(t, "/weeks/2026-12-14/export.zip")
+	if err != nil {
+		t.Fatalf("ZIP cut by the server's WriteTimeout: %v", err)
+	}
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d %s", res.StatusCode, body)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(zr.File) != 5 {
+		t.Errorf("zip has %d files, want 5", len(zr.File))
 	}
 }

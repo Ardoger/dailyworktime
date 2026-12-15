@@ -20,6 +20,11 @@ import (
 const (
 	msgNotPublished = "esa semana no tiene un horario publicado o la persona no está en él"
 	msgRenderFailed = "no se pudo generar la imagen del horario; intenta de nuevo en un momento"
+
+	// zipWriteTimeout replaces the server's WriteTimeout for the ZIP download:
+	// it bounds rendering every missing PNG of the week (up to
+	// render.DefaultCaptureTimeout each) plus sending the archive.
+	zipWriteTimeout = 15 * time.Minute
 )
 
 // rendersAPI serves the PNG of each person's published week and the ZIP of
@@ -133,6 +138,13 @@ func (a *rendersAPI) zip(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	// Rendering a large week takes longer than the server's WriteTimeout,
+	// which would cut the archive: this route gets its own write deadline.
+	// A writer without deadlines (a test recorder) has nothing to cut.
+	if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(zipWriteTimeout)); err != nil &&
+		!errors.Is(err, http.ErrNotSupported) {
+		a.logger.WarnContext(ctx, "zip write deadline", "path", r.URL.Path, "error", err)
+	}
 	people, err := a.svc.Week(ctx, week)
 	if err != nil {
 		a.renderFail(w, r, err)
