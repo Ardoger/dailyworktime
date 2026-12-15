@@ -38,7 +38,7 @@ describe('StaffPage', () => {
   ];
 
   async function settle(): Promise<void> {
-    await fixture.whenStable();
+    await new Promise<void>((resolve) => setTimeout(resolve));
     fixture.detectChanges();
   }
 
