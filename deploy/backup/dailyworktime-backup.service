@@ -1,0 +1,17 @@
+# systemd units for the daily backup. Install (as root):
+#   cp dailyworktime-backup.service dailyworktime-backup.timer /etc/systemd/system/
+#   systemctl daemon-reload && systemctl enable --now dailyworktime-backup.timer
+# Edit the paths first. Settings (BACKUP_DIR, RETENTION_DAYS, AGE_RECIPIENT...) go in
+# /etc/dailyworktime/backup.env (chmod 600; the age PUBLIC key is not a secret).
+#
+# Cron alternative (crontab -e of a user in the docker group):
+#   30 3 * * * COMPOSE_FILE=/opt/dailyworktime/deploy/docker-compose.yml BACKUP_DIR=/mnt/backups /opt/dailyworktime/deploy/backup/backup.sh >>/var/log/dwt-backup.log 2>&1
+[Unit]
+Description=dailyworktime backup (database and storage)
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/dailyworktime/backup.env
+ExecStart=/opt/dailyworktime/deploy/backup/backup.sh

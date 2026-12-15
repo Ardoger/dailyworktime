@@ -1,0 +1,35 @@
+# Reverse proxy for dailyworktime. The host name comes from DOMAIN (the DuckDNS
+# name, set in deploy/.env). Caddy gets and renews the Let's Encrypt certificate
+# and, for a named site, redirects HTTP (port 80) to HTTPS by itself (308).
+#
+# TRUSTED_PROXY: Caddy has the fixed address 172.28.0.10 on the compose "edge"
+# network (docker-compose.yml), so TRUSTED_PROXY=172.28.0.10. The app then believes
+# X-Forwarded-For only from that peer. Caddy trusts no upstream proxy, so it
+# drops any X-Forwarded-For the client sent and sets the real client IP.
+
+{$DOMAIN} {
+	tls {
+		protocols tls1.2 tls1.3
+	}
+
+	header -Server
+
+	encode zstd gzip
+
+	# 10 MiB schedule image plus the multipart framing (the app allows 64 KiB more).
+	request_body {
+		max_size 11MB
+	}
+
+	reverse_proxy app:8080 {
+		header_up X-Forwarded-For {remote_host}
+		transport http {
+			read_timeout 60s
+		}
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

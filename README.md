@@ -270,6 +270,11 @@ En Windows, `scripts/verify.ps1` corre la suite completa del proyecto.
   `TRIVY_VERSION` si se fija en el workflow; la descarga se verifica con su archivo de sumas) con severidad `HIGH,CRITICAL`, `--ignore-unfixed` y escaneo de secretos: falla si hay
   vulnerabilidades con corrección o algún secreto.
 
+- `deploy`: `shellcheck` sobre `deploy/**/*.sh`, `docker compose config` de `deploy/docker-compose.yml` con
+  `deploy/.env.example` y `caddy validate` del `Caddyfile`. La guía de despliegue está en `deploy/README.md`.
+- `exposed`: compila la UI y el binario, corre `migrate up` y `serve` contra un PostgreSQL de servicio y ejecuta
+  `deploy/check-exposed.sh` contra `127.0.0.1` (el job `docker` usa el mismo script).
+
 La ejecución semanal (lunes 06:00 UTC) repite `govulncheck`, `npm audit` y `trivy` aunque no haya cambios.
 
 `.github/dependabot.yml` revisa cada semana `gomod`, `npm`, `github-actions` y `docker` (imágenes base del

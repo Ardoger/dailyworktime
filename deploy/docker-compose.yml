@@ -1,0 +1,130 @@
+# Production stack: caddy (TLS, the only published ports) -> app -> postgres.
+# Put the production .env next to this file (copy deploy/.env.example to deploy/.env,
+# chmod 600, never commit it) and run from the repo root:
+#   docker compose -f deploy/docker-compose.yml up -d
+# `migrate` runs once (dailyworktime migrate up) and `app` waits for it to finish.
+# River UI and metrics are never published: no service exposes more than the ports below.
+name: dailyworktime
+
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    # No `ports:`: only the services on the backend network reach it.
+    environment:
+      POSTGRES_DB: dailyworktime
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
+      # Read by postgres/init/01-roles.sql when the data volume is created (first start only).
+      DWT_MIGRATE_PASSWORD: ${DWT_MIGRATE_PASSWORD:?set DWT_MIGRATE_PASSWORD in deploy/.env}
+      DWT_APP_PASSWORD: ${DWT_APP_PASSWORD:?set DWT_APP_PASSWORD in deploy/.env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d dailyworktime"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - backend
+
+  # One-shot: applies the migrations as the schema owner (dwt_migrate) and exits.
+  migrate:
+    image: ${DWT_IMAGE:-dailyworktime:latest}
+    command: ["migrate", "up"]
+    restart: "no"
+    env_file: .env
+    environment:
+      # The schema owner's URL replaces the application's one.
+      DATABASE_URL: ${MIGRATE_DATABASE_URL:?set MIGRATE_DATABASE_URL in deploy/.env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - backend
+
+  app:
+    image: ${DWT_IMAGE:-dailyworktime:latest}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # The image binds 0.0.0.0:8080 inside the container; the port is not published.
+      HTTP_ADDR: 0.0.0.0:8080
+      STORAGE_DIR: /var/lib/dailyworktime
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - storage:/var/lib/dailyworktime
+    # The image has no shell: the healthcheck is the binary's own subcommand.
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/dailyworktime", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    read_only: true
+    # HOME and XDG_* point to /tmp (Chromium profile, Tesseract temp files).
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=256m,uid=10001,gid=10001,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 512
+    networks:
+      - backend
+      - edge
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN (the DuckDNS host name) in deploy/.env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      edge:
+        # Fixed address: TRUSTED_PROXY=172.28.0.10 in .env (see the Caddyfile).
+        ipv4_address: 172.28.0.10
+
+networks:
+  # No outside access: postgres and the one-shot migrate live only here.
+  backend:
+    internal: true
+  # Caddy <-> app. The app is also here (not only in backend) because it needs
+  # outbound access for Telegram, SMTP and Claude; nothing else is published.
+  edge:
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+
+volumes:
+  pgdata:
+  storage:
+  caddy_data:
+  caddy_config:
