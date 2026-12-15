@@ -25,11 +25,12 @@ type command struct {
 
 // commands is the dispatcher table.
 var commands = map[string]command{
-	"serve":   {"serve                   start the HTTP server", true, runServe},
-	"migrate": {"migrate up|status       apply or list the database migrations", true, runMigrate},
-	"admin":   {"admin create|list|reset-password [--email X]  manage admins (password from stdin)", true, runAdmin},
-	"extract": {"extract IMAGE           print the grid detected in a local image as JSON", false, runExtract},
-	"version": {"version                 print the version", false, runVersion},
+	"serve":       {"serve                   start the HTTP server", true, runServe},
+	"migrate":     {"migrate up|status       apply or list the database migrations", true, runMigrate},
+	"admin":       {"admin create|list|reset-password [--email X]  manage admins (password from stdin)", true, runAdmin},
+	"extract":     {"extract IMAGE           print the grid detected in a local image as JSON", false, runExtract},
+	"healthcheck": {"healthcheck             exit 0 if GET /api/health of the local server (HTTP_ADDR) answers 200", true, runHealthcheck},
+	"version":     {"version                 print the version", false, runVersion},
 }
 
 func main() {

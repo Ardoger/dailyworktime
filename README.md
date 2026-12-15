@@ -60,7 +60,9 @@ curl http://127.0.0.1:8080/api/health
 `GET /api/health` responde `{"status":"ok","database":"ok"}` (200) o `{"status":"degraded","database":"down"}` (503)
 si la base no responde. El servidor se detiene de forma ordenada con Ctrl+C o `SIGTERM`.
 
-Otros subcomandos: `dailyworktime version`.
+Otros subcomandos: `dailyworktime version` y `dailyworktime healthcheck`, que pide `GET /api/health` al servidor
+local (`HTTP_ADDR`; un host vacío, `0.0.0.0` o `::` se consulta por loopback) y sale con 0 si responde 200 y con 1 en
+cualquier otro caso. Es el `HEALTHCHECK` de la imagen Docker, así que no hace falta `curl` ni un shell.
 
 ## Administradores
 
@@ -165,6 +167,64 @@ cambio queda en `audit_log`.
   `404`. El ZIP genera primero todas las imágenes y luego se envía en streaming, una entrada `zona-nombre.png` por
   persona (sin acentos ni separadores de ruta; `-2`, `-3`… si dos nombres coinciden). Respuestas con `Content-Type`
   correcto, `Content-Disposition: attachment` con nombre saneado, `nosniff` y `Cache-Control: no-store`.
+- El ZIP de una semana grande puede tardar más que el `WriteTimeout` del servidor (60 s): esa ruta fija su propio
+  límite de escritura de 15 minutos con `http.ResponseController`, así el archivo no se corta. El resto de las rutas
+  conserva los 60 s.
+
+## Imagen Docker
+
+El `Dockerfile` de la raíz construye la imagen de producción en tres etapas:
+
+1. `node:24.15.0-slim`: `npm ci` y `ng build` de producción hacia `internal/webui/dist` (sin source maps; la etapa
+   falla si aparece algún `.map`).
+2. `golang:1.26`: compila con `CGO_ENABLED=0`, `-trimpath` y `-ldflags "-s -w -X main.version=…"` para la
+   arquitectura destino (compilación cruzada, sin emulación).
+3. `debian:trixie-slim`: Chromium, Tesseract con datos `spa`, fuentes DejaVu, Liberation y Noto Color Emoji
+   (acentos y emoji básicos), `tzdata` y `ca-certificates`. Corre como el usuario sin privilegios `10001:10001`; se
+   quitan los shells, Perl y las herramientas de `apt`/`dpkg`, así que la imagen no tiene shell (`docker exec` solo
+   sirve para `dailyworktime`).
+
+Construir localmente (desde la raíz del repositorio):
+
+```sh
+docker build -t dailyworktime --build-arg VERSION=dev .
+# o para la VM ARM64 desde otra arquitectura:
+docker buildx build --platform linux/arm64 -t dailyworktime --build-arg VERSION=dev .
+```
+
+Probarla (sin `.env` en la imagen: la configuración llega por variables de entorno; la base debe ser accesible desde
+el contenedor):
+
+```sh
+docker run --rm -p 127.0.0.1:8080:8080 -v dwt-storage:/var/lib/dailyworktime \
+  -e DATABASE_URL=... -e PUBLIC_URL=http://127.0.0.1:8080 -e SESSION_SECRET=... dailyworktime
+docker run --rm -e DATABASE_URL=... -e MIGRATE_DATABASE_URL=... dailyworktime migrate up
+```
+
+Valores que fija la imagen: `HTTP_ADDR=0.0.0.0:8080` (`EXPOSE 8080`; publícalo solo hacia el proxy),
+`STORAGE_DIR=/var/lib/dailyworktime` (volumen), `TEXT_READER=ocr`, `TESSERACT_PATH=/usr/bin/tesseract`,
+`CHROMIUM_PATH=/usr/lib/chromium/chromium` (el binario real; `/usr/bin/chromium` es un script) y
+`CHROMIUM_NO_SANDBOX=true`. `HEALTHCHECK` ejecuta `dailyworktime healthcheck` cada 30 s. El `.dockerignore` deja fuera
+`.git`, `node_modules`, `docs`, `_ref`, `testdata`, `.env*`, `storage`, `backups` y las salidas de build.
+
+### Chromium y su sandbox
+
+El sandbox de Chromium necesita crear *user namespaces*, y el perfil seccomp por defecto de Docker lo impide a un
+proceso sin `CAP_SYS_ADMIN`. Para no dar esa capacidad (ni `--privileged`, ni `seccomp=unconfined`), la imagen fija
+`CHROMIUM_NO_SANDBOX=true` y Chromium arranca con `--no-sandbox` **solo dentro del contenedor**; fuera de él la
+variable vale `false` por defecto y el servidor lo avisa en el registro al arrancar si está activa. El límite pasa a ser
+el contenedor:
+
+- usuario sin privilegios (`10001`), sin shell ni gestor de paquetes en la imagen;
+- perfil seccomp por defecto de Docker (no se desactiva); en Compose, además, `cap_drop: [ALL]`,
+  `security_opt: [no-new-privileges:true]` y `read_only: true` con un `tmpfs` en `/tmp` (lo configura el paso de
+  despliegue de F4);
+- las páginas que se capturan son HTML generado por el servidor con `html/template`, sin scripts, y la pestaña
+  rechaza toda petición de red.
+
+Quien prefiera el sandbox de Chromium puede arrancar el contenedor con un perfil seccomp que permita `clone`/`unshare`
+con `CLONE_NEWUSER` y `CHROMIUM_NO_SANDBOX=false`. Chromium usa además `--disable-dev-shm-usage` (Docker da 64 MB a
+`/dev/shm`).
 
 ## Pruebas
 
@@ -202,5 +262,20 @@ En Windows, `scripts/verify.ps1` corre la suite completa del proyecto.
 - `go`: `gofmt -l .` (falla si lista archivos), `go mod tidy` (falla si cambian `go.mod` o `go.sum`), build, vet, tests con PostgreSQL 17, `gosec` y `govulncheck`.
 - `web`: `npm ci`, build, tests con ChromeHeadless, `npm audit --omit=dev --audit-level=high` y `knip` (`web/knip.json`).
 - `secrets`: `gitleaks` sobre todo el historial.
+- `docker`: construye la imagen para `linux/amd64` y `linux/arm64` con QEMU y Buildx **sin publicarla**; con la de
+  amd64 comprueba usuario, Tesseract `spa`, Chromium y que no haya shell ni `apt`/`dpkg`; con un PostgreSQL 17
+  temporal corre `migrate up` y `serve` desde la imagen, exige `/api/health` 200 y `healthcheck` en 0, pide las rutas
+  sensibles de SEGURIDAD 18 (`/.env`, `/.git/config`, `/main.js.map`…: 404 o la SPA, nunca el archivo) y, al detener
+  la base, exige que `healthcheck` falle. Después corre `trivy image` (la última versión publicada, o
+  `TRIVY_VERSION` si se fija en el workflow; la descarga se verifica con su archivo de sumas) con severidad `HIGH,CRITICAL`, `--ignore-unfixed` y escaneo de secretos: falla si hay
+  vulnerabilidades con corrección o algún secreto.
 
-`.github/dependabot.yml` revisa cada semana `gomod`, `npm`, `github-actions` y `docker`.
+- `deploy`: `shellcheck` sobre `deploy/**/*.sh`, `docker compose config` de `deploy/docker-compose.yml` con
+  `deploy/.env.example` y `caddy validate` del `Caddyfile`. La guía de despliegue está en `deploy/README.md`.
+- `exposed`: compila la UI y el binario, corre `migrate up` y `serve` contra un PostgreSQL de servicio y ejecuta
+  `deploy/check-exposed.sh` contra `127.0.0.1` (el job `docker` usa el mismo script).
+
+La ejecución semanal (lunes 06:00 UTC) repite `govulncheck`, `npm audit` y `trivy` aunque no haya cambios.
+
+`.github/dependabot.yml` revisa cada semana `gomod`, `npm`, `github-actions` y `docker` (imágenes base del
+`Dockerfile` y de `deploy/`).

@@ -37,7 +37,13 @@ type Browser struct {
 // NewBrowser prepares a browser at execPath (CHROMIUM_PATH; empty looks for
 // Chrome or Chromium in the usual places). Nothing starts until the first
 // capture. timeout <= 0 uses DefaultCaptureTimeout.
-func NewBrowser(execPath string, timeout time.Duration) *Browser {
+//
+// noSandbox (CHROMIUM_NO_SANDBOX) turns off Chromium's own sandbox. Only the
+// Docker image sets it: Docker's default seccomp profile blocks the user
+// namespaces the sandbox needs, so there the container (unprivileged user,
+// default seccomp, no capabilities) is the boundary. The pages are always
+// server-made HTML without scripts and with every network request refused.
+func NewBrowser(execPath string, noSandbox bool, timeout time.Duration) *Browser {
 	if timeout <= 0 {
 		timeout = DefaultCaptureTimeout
 	}
@@ -47,7 +53,12 @@ func NewBrowser(execPath string, timeout time.Duration) *Browser {
 		chromedp.Flag("no-first-run", true),
 		chromedp.Flag("disable-component-update", true),
 		chromedp.Flag("disable-domain-reliability", true),
+		// Docker gives /dev/shm only 64 MB by default: use the temp dir.
+		chromedp.Flag("disable-dev-shm-usage", true),
 	)
+	if noSandbox {
+		opts = append(opts, chromedp.NoSandbox)
+	}
 	if execPath != "" {
 		opts = append(opts, chromedp.ExecPath(execPath))
 	}

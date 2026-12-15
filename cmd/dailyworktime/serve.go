@@ -62,7 +62,10 @@ func runServe(ctx context.Context, cfg config.Config, args []string, _ io.Writer
 	// One headless Chromium, started on the first image, renders the PNGs
 	// under STORAGE_DIR/renders. Without CHROMIUM_PATH chromedp looks for
 	// Chrome or Chromium in the usual places.
-	browser := render.NewBrowser(cfg.ChromiumPath, render.DefaultCaptureTimeout)
+	if cfg.ChromiumNoSandbox {
+		slog.WarnContext(ctx, "CHROMIUM_NO_SANDBOX=true: Chromium runs without its sandbox; the container is the boundary")
+	}
+	browser := render.NewBrowser(cfg.ChromiumPath, cfg.ChromiumNoSandbox, render.DefaultCaptureTimeout)
 	defer browser.Close()
 	renders := render.NewService(st, browser, storage, slog.Default())
 	queue, err := jobs.New(pool, jobs.Config{
