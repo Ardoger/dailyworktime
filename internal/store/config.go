@@ -28,6 +28,7 @@ const (
 	keyRestLimit             = "rest_limit"
 	keyAMFrom                = "am_from"
 	keyAMTo                  = "am_to"
+	keyMaxExtractions        = "max_extractions_per_day"
 	// keyDefaultsSeeded marks that SeedDefaults already ran, so rows an
 	// admin deletes later are not brought back.
 	keyDefaultsSeeded = "defaults_seeded"
@@ -42,6 +43,9 @@ type Settings struct {
 	RestLimit             int
 	AMFrom                int
 	AMTo                  int
+	// MaxExtractionsPerDay caps the uploads sent to extraction per local
+	// day (the cost of the vision calls); 0 stops them.
+	MaxExtractionsPerDay int
 }
 
 // DayRule holds the entry times of one day of the week (1 = Monday).
@@ -95,6 +99,7 @@ func settingValues(st Settings) map[string]any {
 		keyRestLimit:             st.RestLimit,
 		keyAMFrom:                st.AMFrom,
 		keyAMTo:                  st.AMTo,
+		keyMaxExtractions:        st.MaxExtractionsPerDay,
 	}
 }
 
@@ -154,6 +159,13 @@ func loadSettings(ctx context.Context, q queryer) (Settings, error) {
 	}
 	if st.WeekCutoff, err = schedule.ParseClock(cutoff); err != nil {
 		return Settings{}, fmt.Errorf("setting %s: %w", keyWeekCutoff, err)
+	}
+	// Added after the first seed: databases seeded before it use the default.
+	st.MaxExtractionsPerDay = DefaultMaxExtractionsPerDay
+	if v, ok := raw[keyMaxExtractions]; ok {
+		if err := json.Unmarshal(v, &st.MaxExtractionsPerDay); err != nil {
+			return Settings{}, fmt.Errorf("setting %s: %w", keyMaxExtractions, err)
+		}
 	}
 	return st, nil
 }
@@ -234,6 +246,7 @@ func (s *Store) SeedDefaults(ctx context.Context) error {
 			RestLimit:             r.RestLimit,
 			AMFrom:                r.AMFrom,
 			AMTo:                  r.AMTo,
+			MaxExtractionsPerDay:  DefaultMaxExtractionsPerDay,
 		}); err != nil {
 			return err
 		}

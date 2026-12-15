@@ -15,8 +15,11 @@ var accentFold = strings.NewReplacer(
 )
 
 // NormalizeName is the key under which a person's name is compared: lower
-// case, accents removed and runs of spaces collapsed ("  Ángel  Orozco" →
-// "angel orozco").
+// case, accents removed, dots and commas (the initial of "Emmanuel. O") taken
+// as spaces and runs of spaces collapsed ("  Ángel  Orozco" → "angel
+// orozco", "Andrea.V" → "andrea v"). Apostrophes stay: "O'Brien".
 func NormalizeName(s string) string {
-	return strings.Join(strings.FieldsFunc(accentFold.Replace(strings.ToLower(s)), unicode.IsSpace), " ")
+	return strings.Join(strings.FieldsFunc(accentFold.Replace(strings.ToLower(s)), nameSeparator), " ")
 }
+
+func nameSeparator(r rune) bool { return unicode.IsSpace(r) || r == '.' || r == ',' }

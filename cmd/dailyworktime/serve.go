@@ -7,12 +7,15 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/Ardoger/dailyworktime/internal/auth"
 	"github.com/Ardoger/dailyworktime/internal/config"
 	"github.com/Ardoger/dailyworktime/internal/httpapi"
+	"github.com/Ardoger/dailyworktime/internal/jobs"
 	"github.com/Ardoger/dailyworktime/internal/store"
+	"github.com/Ardoger/dailyworktime/internal/vision"
 )
 
 const shutdownTimeout = 15 * time.Second
@@ -26,6 +29,17 @@ func runServe(ctx context.Context, cfg config.Config, args []string, _ io.Writer
 	}
 	slog.InfoContext(ctx, "starting", "version", versionString(), "config", cfg)
 
+	// The originals live here, outside anything the server serves (it only
+	// serves the embedded UI); os.Root confines every write to this tree.
+	if err := os.MkdirAll(cfg.StorageDir, 0o700); err != nil {
+		return fmt.Errorf("create STORAGE_DIR: %w", err)
+	}
+	storage, err := os.OpenRoot(cfg.StorageDir)
+	if err != nil {
+		return fmt.Errorf("open STORAGE_DIR: %w", err)
+	}
+	defer func() { _ = storage.Close() }()
+
 	// The pool connects lazily: the server starts even while Postgres is down
 	// and /api/health answers 503 until it is back.
 	pool, err := store.NewPool(ctx, cfg.DatabaseURL)
@@ -37,14 +51,34 @@ func runServe(ctx context.Context, cfg config.Config, args []string, _ io.Writer
 		slog.WarnContext(ctx, "database unreachable at startup", "error", err)
 	}
 
+	// Without a key the text is not read: uploads reach the review with the
+	// grid only and the admin captures the text.
+	var reader vision.Reader
+	if cfg.AnthropicAPIKey != "" {
+		client, err := vision.New(vision.Options{APIKey: cfg.AnthropicAPIKey, Model: cfg.ClaudeModel})
+		if err != nil {
+			return err
+		}
+		reader = client
+	} else {
+		slog.WarnContext(ctx, "ANTHROPIC_API_KEY not set: uploads will not have their text read")
+	}
+
+	st := store.New(pool)
+	queue, err := jobs.New(pool, jobs.Config{Store: st, Originals: storage, Reader: reader, Logger: slog.Default()})
+	if err != nil {
+		return err
+	}
 	handler := httpapi.NewRouter(httpapi.Deps{
 		Logger:         slog.Default(),
 		DB:             pool,
 		HTTPS:          cfg.HTTPS(),
-		Auth:           auth.New(store.New(pool)),
-		Config:         store.New(pool),
+		Auth:           auth.New(st),
+		Config:         st,
 		CSRFKey:        []byte(cfg.SessionSecret),
 		TrustedProxies: cfg.TrustedProxies,
+		Jobs:           queue,
+		Storage:        storage,
 	})
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
@@ -57,26 +91,41 @@ func runServe(ctx context.Context, cfg config.Config, args []string, _ io.Writer
 		ErrorLog:          slog.NewLogLogger(slog.Default().Handler(), slog.LevelWarn),
 	}
 
+	// The signal context only triggers the orderly stop below: cancelling the
+	// context River starts with would abort the running jobs.
+	if err := queue.Start(context.WithoutCancel(ctx)); err != nil {
+		return err
+	}
 	errc := make(chan error, 1)
 	go func() {
 		slog.InfoContext(ctx, "listening", "addr", cfg.HTTPAddr, "public_url", cfg.PublicURL)
 		errc <- srv.ListenAndServe()
 	}()
 
+	var serveErr error
 	select {
 	case err := <-errc:
-		return fmt.Errorf("http server: %w", err)
+		serveErr = fmt.Errorf("http server: %w", err)
 	case <-ctx.Done():
 	}
 
 	slog.Info("shutting down")
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		return fmt.Errorf("shutdown: %w", err)
+	if serveErr == nil {
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			serveErr = fmt.Errorf("shutdown: %w", err)
+		} else if err := <-errc; err != nil && !errors.Is(err, http.ErrServerClosed) {
+			serveErr = fmt.Errorf("http server: %w", err)
+		}
 	}
-	if err := <-errc; err != nil && !errors.Is(err, http.ErrServerClosed) {
-		return fmt.Errorf("http server: %w", err)
+	// Running jobs get what is left of the shutdown time; River retries the
+	// ones it has to cancel on the next start.
+	if err := queue.Stop(shutdownCtx); err != nil {
+		serveErr = errors.Join(serveErr, err)
+	}
+	if serveErr != nil {
+		return serveErr
 	}
 	slog.Info("stopped")
 	return nil

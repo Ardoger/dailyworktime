@@ -43,6 +43,9 @@ jobs:
         with:
           go-version: "1.26"
           check-latest: true
+      # Lists the unformatted files and fails if there is any.
+      - name: gofmt
+        run: test -z "$(gofmt -l . | tee /dev/stderr)"
       - name: go mod tidy must not change go.mod or go.sum
         run: |
           go mod tidy

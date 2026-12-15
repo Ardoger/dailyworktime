@@ -65,9 +65,14 @@ func (l *limiter) allow(key string) (bool, time.Duration) {
 
 // tooManyRequests answers 429 with Retry-After in whole seconds.
 func tooManyRequests(w http.ResponseWriter, retry time.Duration) {
+	limitReached(w, retry, msgTooManyRequests)
+}
+
+// limitReached is tooManyRequests with a message of its own.
+func limitReached(w http.ResponseWriter, retry time.Duration, msg string) {
 	secs := max(1, int(math.Ceil(retry.Seconds())))
 	w.Header().Set("Retry-After", strconv.Itoa(secs))
-	writeError(w, http.StatusTooManyRequests, msgTooManyRequests)
+	writeError(w, http.StatusTooManyRequests, msg)
 }
 
 // limitByIP applies l to every request, keyed by the client IP.
