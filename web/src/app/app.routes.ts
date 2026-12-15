@@ -27,6 +27,27 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/rules/rules.page').then((m) => m.RulesPage),
   },
   {
+    path: 'admin/subir',
+    title: 'Subir · Horarios',
+    data: { breadcrumb: 'Subir' },
+    canActivate: [adminGuard],
+    loadComponent: () => import('./pages/upload/upload.page').then((m) => m.UploadPage),
+  },
+  {
+    path: 'admin/revision/:id',
+    title: 'Revisión · Horarios',
+    data: { breadcrumb: 'Revisión' },
+    canActivate: [adminGuard],
+    loadComponent: () => import('./pages/review/review.page').then((m) => m.ReviewPage),
+  },
+  {
+    path: 'admin/colaboradores',
+    title: 'Colaboradores · Horarios',
+    data: { breadcrumb: 'Colaboradores' },
+    canActivate: [adminGuard],
+    loadComponent: () => import('./pages/staff/staff.page').then((m) => m.StaffPage),
+  },
+  {
     path: 'proximamente/:section',
     title: 'Próximamente · Horarios',
     data: { breadcrumb: 'Próximamente' },

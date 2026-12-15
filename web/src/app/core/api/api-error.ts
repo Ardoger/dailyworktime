@@ -11,6 +11,8 @@ export class ApiError extends Error {
     readonly status: number,
     message: string,
     readonly code?: string,
+    /** The decoded error body, for the few callers that need more than the message (a 409 with an id). */
+    readonly body?: unknown,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -41,7 +43,12 @@ export function toApiError(err: unknown): ApiError {
       return new ApiError(429, 'Demasiadas solicitudes. Espera un momento y vuelve a intentarlo.', code);
   }
   const message = detail?.message;
-  return new ApiError(err.status, message ? `Error ${err.status}: ${message}` : `Error ${err.status} del servidor.`, code);
+  return new ApiError(
+    err.status,
+    message ? `Error ${err.status}: ${message}` : `Error ${err.status} del servidor.`,
+    code,
+    err.error,
+  );
 }
 
 /** A message for the UI. */

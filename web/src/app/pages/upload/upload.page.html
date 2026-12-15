@@ -1,0 +1,98 @@
+<div class="page-header"><h1>Subir horario</h1></div>
+
+<section class="card" aria-labelledby="sec-upload">
+  <h2 id="sec-upload" class="card-title">Imagen semanal</h2>
+  <div
+    class="dropzone"
+    [class.dragging]="dragging()"
+    (dragover)="onDragOver($event)"
+    (dragleave)="dragging.set(false)"
+    (drop)="onDrop($event)"
+  >
+    <i class="simple-icon-cloud-upload" aria-hidden="true"></i>
+    <p>Arrastra aquí la imagen del horario o elígela.</p>
+    <label class="btn btn-primary" for="file-input">Elegir imagen</label>
+    <input
+      id="file-input"
+      class="visually-hidden"
+      type="file"
+      accept="image/png,image/jpeg,image/webp"
+      [disabled]="sending()"
+      (change)="onPick($event)"
+    />
+    <p class="form-hint">PNG, JPG o WebP. Máximo 10 MB.</p>
+  </div>
+
+  @if (sending()) {
+    <div class="progress-row" role="status">
+      <progress max="100" [value]="progress()" aria-label="Progreso de la subida"></progress>
+      <span>Subiendo… {{ progress() }}%</span>
+    </div>
+  }
+  @if (error()) {
+    <div class="alert alert-danger" role="alert">{{ error() }}</div>
+  }
+  @if (warning()) {
+    <div class="alert alert-warning" role="alert">
+      {{ warning() }}
+      @if (duplicateOf(); as id) {
+        <a [routerLink]="['/admin/revision', id]">Abrir la subida existente</a>
+      }
+    </div>
+  }
+
+  @if (current(); as up) {
+    <div class="alert alert-info" role="status" data-testid="current-status">
+      <strong>Procesamiento:</strong> {{ statusLabel(up.status) }}
+      @if (up.status === 'queued' || up.status === 'extracting') {
+        <span class="text-muted"> (se actualiza solo)</span>
+      }
+      @if (up.status === 'failed') {
+        <div>{{ up.error }}</div>
+      }
+      @if (up.status === 'review' || up.status === 'published') {
+        <a [routerLink]="['/admin/revision', up.id]">Ir a la revisión</a>
+      }
+    </div>
+  }
+</section>
+
+<section class="card" aria-labelledby="sec-recent">
+  <h2 id="sec-recent" class="card-title">Subidas recientes</h2>
+  @if (recentError()) {
+    <div class="alert alert-danger" role="alert">{{ recentError() }}</div>
+  }
+  @if (recent().length === 0) {
+    <p class="text-muted">Todavía no hay subidas.</p>
+  } @else {
+    <div class="table-scroll">
+      <table class="table table-dense">
+        <thead>
+          <tr>
+            <th scope="col">Subida</th>
+            <th scope="col">Semana</th>
+            <th scope="col">Estado</th>
+            <th scope="col"><span class="visually-hidden">Acciones</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (u of recent(); track u.id) {
+            <tr>
+              <td>{{ u.uploaded_at | date: 'dd/MM/yyyy HH:mm' }}</td>
+              <td>{{ u.week_start }} – {{ u.week_end }}</td>
+              <td>
+                <span class="badge" [class.badge-success]="u.status === 'published'" [class.badge-danger]="u.status === 'failed'"
+                  [class.badge-warning]="u.status === 'review'">{{ statusLabel(u.status) }}</span>
+              </td>
+              <td>
+                @if (u.status === 'review' || u.status === 'published') {
+                  <a [routerLink]="['/admin/revision', u.id]">Revisar</a>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>

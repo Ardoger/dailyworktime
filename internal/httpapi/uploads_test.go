@@ -436,3 +436,26 @@ func TestUploadDailyExtractionQuota(t *testing.T) {
 	env.token = env.login()
 	env.want(env.upload(pngOf(t, 5, 5, 3)), http.StatusCreated)
 }
+
+func TestUploadImageIsServedToAdminsWithItsType(t *testing.T) {
+	env := newUploadEnv(t, mexicoCity(t, 2026, time.December, 13, 17), nil)
+	data := pngOf(t, 40, 30, 1)
+	created := decodeBody[uploadJSON](t, env.upload(data))
+	path := uploadsPath + "/" + strconv.FormatInt(created.ID, 10) + "/image"
+
+	if got := env.call(http.MethodGet, path, "", ""); got.Code != http.StatusUnauthorized {
+		t.Errorf("image without session = %d, want 401", got.Code)
+	}
+	rec := env.admin(http.MethodGet, path, "")
+	env.want(rec, http.StatusOK)
+	if ct := rec.Header().Get("Content-Type"); ct != "image/png" {
+		t.Errorf("Content-Type = %q", ct)
+	}
+	if rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Errorf("missing nosniff")
+	}
+	if !bytes.Equal(rec.Body.Bytes(), data) {
+		t.Errorf("body differs from the uploaded image")
+	}
+	env.want(env.admin(http.MethodGet, uploadsPath+"/999999/image", ""), http.StatusNotFound)
+}

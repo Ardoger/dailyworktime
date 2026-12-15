@@ -1,0 +1,73 @@
+.review-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+
+  @media (max-width: 900px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.original {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.grid {
+  min-width: 60rem;
+
+  .input,
+  .select {
+    width: 100%;
+    min-width: 6rem;
+    margin-bottom: 0.25rem;
+    padding: 0.3rem 0.5rem;
+  }
+
+  td.low {
+    background: var(--color-warning-soft);
+  }
+
+  td.edited {
+    background: var(--color-success-soft);
+  }
+}
+
+.zone-row th {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  background: var(--color-surface-alt);
+}
+
+.name-cell {
+  min-width: 12rem;
+  text-align: left;
+}
+
+.raw-name {
+  font-weight: 700;
+}
+
+.warn {
+  color: var(--color-warning);
+  font-size: 0.78rem;
+}
+
+.problem,
+.parse-error {
+  color: var(--color-danger);
+  font-size: 0.78rem;
+}
+
+.publish-bar {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 2rem;
+}

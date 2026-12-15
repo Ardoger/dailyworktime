@@ -19,9 +19,9 @@ describe('SidebarComponent', () => {
     const hrefs = Array.from(el.querySelectorAll<HTMLAnchorElement>('.nav a')).map((a) => a.getAttribute('href'));
     expect(hrefs).toEqual([
       '/inicio',
-      '/proximamente/subir',
+      '/admin/subir',
       '/proximamente/semanas',
-      '/proximamente/colaboradores',
+      '/admin/colaboradores',
       '/admin/reglas',
     ]);
   });

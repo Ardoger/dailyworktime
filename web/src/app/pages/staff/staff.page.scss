@@ -1,0 +1,14 @@
+.new-row td {
+  border-top: 2px solid var(--color-border);
+}
+
+.saved {
+  margin: 0 0 1rem;
+  color: var(--color-success);
+  font-weight: 600;
+}
+
+.input,
+.select {
+  min-width: 7rem;
+}

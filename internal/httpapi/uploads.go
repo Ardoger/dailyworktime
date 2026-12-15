@@ -81,6 +81,7 @@ func (u *uploadsAPI) routes(r chi.Router) {
 	r.Post("/uploads", u.create)
 	r.Get("/uploads", u.list)
 	r.Get("/uploads/{id}", u.get)
+	r.Get("/uploads/{id}/image", u.image)
 	r.Put("/uploads/{id}/cells", u.putCells)
 	r.Put("/uploads/{id}/rows", u.putRows)
 	r.Put("/uploads/{id}/week", u.putWeek)
@@ -328,4 +329,43 @@ func (u *uploadsAPI) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u.writeDetail(w, r, id, http.StatusOK)
+}
+
+// image serves the original of an upload to the review page. The type is the
+// one validated at upload time and stored with the row; the file is opened
+// through os.Root, so the stored path cannot leave STORAGE_DIR.
+func (u *uploadsAPI) image(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	up, err := u.st.Upload(r.Context(), id)
+	if err != nil {
+		storeFail(w, r, err, storeMsgs{})
+		return
+	}
+	kind, known := acceptedImages[up.ContentType]
+	if !known {
+		writeInternalError(w, r, errors.New("upload has an unknown content type"))
+		return
+	}
+	f, err := u.storage.Open(filepath.FromSlash(up.FilePath))
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			writeError(w, http.StatusNotFound, msgNotFound)
+			return
+		}
+		writeInternalError(w, r, err)
+		return
+	}
+	defer func() { _ = f.Close() }()
+	h := w.Header()
+	h.Set("Content-Type", kind.contentType)
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	h.Set("Content-Length", strconv.FormatInt(up.SizeBytes, 10))
+	w.WriteHeader(http.StatusOK)
+	if _, err := io.Copy(w, io.LimitReader(f, up.SizeBytes)); err != nil {
+		u.logger.WarnContext(r.Context(), "send upload image", "id", id, "error", err)
+	}
 }

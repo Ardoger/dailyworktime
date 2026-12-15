@@ -1,0 +1,242 @@
+<div class="page-header"><h1>Revisión</h1></div>
+
+@if (loading()) {
+  <p class="text-muted" role="status">Cargando revisión…</p>
+} @else if (loadError()) {
+  <div class="alert alert-danger" role="alert">
+    {{ loadError() }}
+    <button type="button" class="btn btn-sm" (click)="load()">Reintentar</button>
+  </div>
+} @else if (detail(); as d) {
+  @if (!editable()) {
+    <div class="alert alert-info" role="status">
+      @if (d.status === 'failed') {
+        La extracción falló: {{ d.error }}
+      } @else {
+        La imagen todavía se está procesando.
+        <button type="button" class="btn btn-sm" (click)="load()">Actualizar</button>
+      }
+      <a routerLink="/admin/subir">Volver a subir</a>
+    </div>
+  }
+
+  <div class="review-layout">
+    <section class="card image-card" aria-labelledby="sec-image">
+      <h2 id="sec-image" class="card-title">Imagen original</h2>
+      <img class="original" [src]="imageUrl" alt="Imagen original del horario" />
+    </section>
+
+    <div class="review-main">
+      <section class="card" aria-labelledby="sec-week">
+        <h2 id="sec-week" class="card-title">Semana</h2>
+        <p>
+          Semana calculada: <strong>{{ d.week_start }}</strong> a <strong>{{ d.week_end }}</strong>
+        </p>
+        @if (d.status === 'review') {
+          <div class="form-field">
+            <label for="week-start">Lunes de la semana</label>
+            <input id="week-start" class="input" type="date" [value]="weekDraft()" (input)="weekDraft.set(value($event))" />
+          </div>
+          <button type="button" class="btn btn-outline-primary" [disabled]="busy() || weekDraft() === d.week_start"
+            (click)="saveWeek()">Cambiar semana</button>
+        }
+      </section>
+
+      @if (error()) {
+        <div class="alert alert-danger" role="alert">
+          {{ error() }}
+          @if (publishProblemList().length > 0) {
+            <ul>
+              @for (p of publishProblemList(); track $index) {
+                <li>{{ p }}</li>
+              }
+            </ul>
+          }
+        </div>
+      }
+      @if (notice()) {
+        <div class="alert alert-success" role="status">{{ notice() }}</div>
+      }
+
+      @if (d.warnings.length > 0 || d.problems.length > 0) {
+        <section class="card" aria-labelledby="sec-warnings">
+          <h2 id="sec-warnings" class="card-title">Avisos y pendientes</h2>
+          <ul>
+            @for (w of d.warnings; track $index) {
+              <li class="warn">{{ w }}</li>
+            }
+            @for (p of d.problems; track $index) {
+              <li class="problem">{{ p }}</li>
+            }
+          </ul>
+        </section>
+      }
+    </div>
+  </div>
+
+  <section class="card" aria-labelledby="sec-grid">
+    <h2 id="sec-grid" class="card-title">Cuadrícula</h2>
+    <div class="table-scroll">
+      <table class="table table-dense grid">
+        <thead>
+          <tr>
+            <th scope="col">Colaborador</th>
+            @for (n of dayNames; track n) {
+              <th scope="col">{{ n }}</th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of d.rows; track row.row) {
+            @if (row.kind === 'zone') {
+              <tr class="zone-row">
+                <th scope="row" colspan="8">
+                  <span>Zona: {{ row.raw_name }}</span>
+                  @if (row.proposal === 'new_zone') {
+                    <span class="badge badge-warning">Zona nueva</span>
+                    <button type="button" class="btn btn-sm btn-primary" [disabled]="busy() || !editable()"
+                      (click)="acceptProposal(row)">Crear zona «{{ row.raw_name }}»</button>
+                  }
+                  <select class="select" [attr.aria-label]="'Zona de la fila ' + (row.row + 1)" [disabled]="busy() || !editable()"
+                    (change)="assignZone(row, value($event))">
+                    <option value="" [selected]="row.zone_id === null">Asignar a una zona…</option>
+                    @for (z of activeZones(); track z.id) {
+                      <option [value]="z.id" [selected]="z.id === row.zone_id">{{ z.name }}</option>
+                    }
+                  </select>
+                  @for (w of row.warnings; track $index) {
+                    <span class="warn">{{ w }}</span>
+                  }
+                </th>
+              </tr>
+            } @else if (row.kind === 'employee') {
+              <tr>
+                <th scope="row" class="name-cell">
+                  <div class="raw-name">{{ row.raw_name }}</div>
+                  @if (row.zone_name) {
+                    <div class="text-muted">{{ row.zone_name }}</div>
+                  }
+                  @if (row.proposal === 'new_employee') {
+                    <span class="badge badge-warning">Nombre nuevo</span>
+                    <button type="button" class="btn btn-sm btn-primary" [disabled]="busy() || !editable()"
+                      (click)="acceptProposal(row)">Aceptar como nuevo</button>
+                  }
+                  <select class="select" [attr.aria-label]="'Colaborador de la fila ' + (row.row + 1)"
+                    [disabled]="busy() || !editable()" (change)="assignEmployee(row, value($event))">
+                    <option value="" [selected]="row.employee_id === null">Asignar a…</option>
+                    @for (e of employeesFor(row); track e.id) {
+                      <option [value]="e.id" [selected]="e.id === row.employee_id">{{ e.name }}</option>
+                    }
+                  </select>
+                  @for (w of row.warnings; track $index) {
+                    <div class="warn">{{ w }}</div>
+                  }
+                </th>
+                @for (c of row.cells; track c.day) {
+                  <td [class.low]="lowConfidence(c)" [class.edited]="c.corrected_by_admin">
+                    <input class="input" type="text" maxlength="200"
+                      [attr.aria-label]="'Texto de ' + row.raw_name + ', ' + dayName(c.day)"
+                      [value]="cellText(row, c)" [disabled]="!editable()"
+                      (input)="editCell(row, c, { text: value($event) })" />
+                    <select class="select" [attr.aria-label]="'Mutador de ' + row.raw_name + ', ' + dayName(c.day)"
+                      [disabled]="!editable()" (change)="editCell(row, c, { mutator: value($event) })">
+                      <option value="" [selected]="cellMutator(row, c) === ''">Sin mutador</option>
+                      @for (m of activeMutators(); track m.id) {
+                        <option [value]="m.code" [selected]="m.code === cellMutator(row, c)">{{ m.name }}</option>
+                      }
+                    </select>
+                    @if (lowConfidence(c)) {
+                      <span class="badge badge-warning">Baja confianza</span>
+                    }
+                    @if (c.parse_error) {
+                      <div class="parse-error">{{ c.parse_error }}</div>
+                    }
+                    @for (w of c.warnings; track $index) {
+                      <div class="warn">{{ w }}</div>
+                    }
+                  </td>
+                }
+              </tr>
+            }
+          }
+        </tbody>
+      </table>
+    </div>
+    @if (editable()) {
+      <button type="button" class="btn btn-primary" [disabled]="!dirty() || busy()" (click)="saveCells()">
+        {{ busy() ? 'Guardando…' : 'Guardar correcciones' }}
+      </button>
+      @if (dirty()) {
+        <span class="text-muted"> Hay cambios sin guardar.</span>
+      }
+    }
+  </section>
+
+  <section class="card" aria-labelledby="sec-conflicts">
+    <h2 id="sec-conflicts" class="card-title">Conflictos por zona</h2>
+    @if (d.conflicts.length === 0) {
+      <p class="text-muted">Sin conflictos.</p>
+    } @else {
+      <div class="table-scroll">
+        <table class="table table-dense">
+          <thead>
+            <tr>
+              <th scope="col">Zona</th>
+              <th scope="col">Día</th>
+              <th scope="col">Tipo</th>
+              <th scope="col">Detalle</th>
+              <th scope="col">Colaboradores</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (c of d.conflicts; track $index) {
+              <tr>
+                <td>{{ c.zone_name }}</td>
+                <td>{{ dayName(c.day) }}</td>
+                <td>
+                  {{ c.label }}
+                  @if (c.possible) {
+                    <span class="badge badge-info">posible</span>
+                  }
+                </td>
+                <td>{{ c.detail }}</td>
+                <td>{{ c.employees.join(', ') }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </section>
+
+  @if (editable()) {
+    <div class="publish-bar">
+      <button type="button" class="btn btn-primary" [disabled]="!canPublish()" (click)="askPublish()">Publicar</button>
+      @if (d.problems.length > 0) {
+        <span class="text-muted">Resuelve los pendientes para publicar.</span>
+      } @else if (dirty()) {
+        <span class="text-muted">Guarda las correcciones para publicar.</span>
+      }
+    </div>
+  }
+
+  @if (confirming()) {
+    <div class="modal-backdrop">
+      <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+        <div class="modal-header"><h2 id="confirm-title">Publicar horario</h2></div>
+        <div class="modal-body">
+          <p>
+            ¿Publicar la semana del {{ d.week_start }} al {{ d.week_end }}?
+            @if (d.status === 'published') {
+              Se creará una versión nueva y solo recibirán aviso quienes tuvieron cambios.
+            }
+          </p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn" (click)="cancelPublish()">Cancelar</button>
+          <button type="button" class="btn btn-primary" (click)="publish()">Publicar</button>
+        </div>
+      </div>
+    </div>
+  }
+}

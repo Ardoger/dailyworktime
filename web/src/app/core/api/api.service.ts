@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpEvent } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, catchError, throwError } from 'rxjs';
 
@@ -29,6 +29,13 @@ export class ApiService {
 
   post<T>(path: string, body: unknown): Observable<T> {
     return this.http.post<T>(`${API_BASE}${path}`, body).pipe(catchError((e: unknown) => throwError(() => toApiError(e))));
+  }
+
+  /** Multipart upload with progress events (HttpEvent stream; the last one is the response). */
+  upload<T>(path: string, form: FormData): Observable<HttpEvent<T>> {
+    return this.http
+      .post<T>(`${API_BASE}${path}`, form, { observe: 'events', reportProgress: true })
+      .pipe(catchError((e: unknown) => throwError(() => toApiError(e))));
   }
 
   put<T>(path: string, body: unknown): Observable<T> {
