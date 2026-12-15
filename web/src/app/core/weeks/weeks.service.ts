@@ -84,7 +84,7 @@ export interface PersonDelivery {
   error: string;
 }
 
-export interface WeekDeliveries {
+interface WeekDeliveries {
   week_start: string;
   version: number;
   people: PersonDelivery[];
