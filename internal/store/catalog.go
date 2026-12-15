@@ -328,7 +328,11 @@ func employeeAudit(e Employee) map[string]any {
 
 // Employees lists employees, by zone order and name.
 func (s *Store) Employees(ctx context.Context, f EmployeeFilter) ([]Employee, error) {
-	rows, err := s.db.Query(ctx,
+	return loadEmployees(ctx, s.db, f)
+}
+
+func loadEmployees(ctx context.Context, q queryer, f EmployeeFilter) ([]Employee, error) {
+	rows, err := q.Query(ctx,
 		"SELECT e.id, e.zone_id, e.display_name, e.normalized_name, e.aliases, e.email, e.email_opt_in, e.active "+
 			"FROM employees e JOIN zones z ON z.id = e.zone_id "+
 			"WHERE ($1::bigint IS NULL OR e.zone_id = $1) AND ($2::boolean IS NULL OR e.active = $2) "+

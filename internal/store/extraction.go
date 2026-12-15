@@ -69,13 +69,42 @@ type UploadConflict struct {
 func (s *Store) CompleteExtraction(ctx context.Context, id int64, ex Extraction) error {
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx,
-			"UPDATE uploads SET status = $2, error = '', warnings = $3, updated_at = now() WHERE id = $1 AND status = $4",
-			id, UploadReview, nonNil(ex.Warnings), UploadExtracting)
+			"UPDATE uploads SET status = $2, error = '', updated_at = now() WHERE id = $1 AND status = $3",
+			id, UploadReview, UploadExtracting)
 		if err != nil {
 			return fmt.Errorf("update upload %d: %w", id, err)
 		}
 		if tag.RowsAffected() == 0 {
 			return ErrNotFound
+		}
+		return replaceExtraction(ctx, tx, id, ex)
+	})
+	return mapPgErr(err)
+}
+
+// loadExtraction reads the stored warnings, rows, cells and conflicts of an
+// upload with q.
+func loadExtraction(ctx context.Context, q queryer, id int64) (Extraction, error) {
+	var ex Extraction
+	if err := q.QueryRow(ctx, "SELECT warnings FROM uploads WHERE id = $1", id).Scan(&ex.Warnings); err != nil {
+		return Extraction{}, notFoundOr(err, "read upload warnings")
+	}
+	var err error
+	if ex.Rows, err = loadUploadRows(ctx, q, id); err != nil {
+		return Extraction{}, err
+	}
+	if ex.Conflicts, err = loadUploadConflicts(ctx, q, id); err != nil {
+		return Extraction{}, err
+	}
+	return ex, nil
+}
+
+// replaceExtraction stores ex as the whole extraction of the upload inside
+// tx, replacing what was there.
+func replaceExtraction(ctx context.Context, tx pgx.Tx, id int64, ex Extraction) error {
+	{
+		if _, err := tx.Exec(ctx, "UPDATE uploads SET warnings = $2 WHERE id = $1", id, nonNil(ex.Warnings)); err != nil {
+			return fmt.Errorf("update upload warnings: %w", err)
 		}
 		if _, err := tx.Exec(ctx, "DELETE FROM upload_conflicts WHERE upload_id = $1", id); err != nil {
 			return fmt.Errorf("clear conflicts: %w", err)
@@ -130,8 +159,7 @@ func (s *Store) CompleteExtraction(ctx context.Context, id int64, ex Extraction)
 			return fmt.Errorf("insert upload conflicts: %w", err)
 		}
 		return nil
-	})
-	return mapPgErr(err)
+	}
 }
 
 func mutatorIDs(ctx context.Context, q queryer) (map[string]int64, error) {
@@ -158,15 +186,8 @@ func nonNil(s []string) []string {
 // in one consistent snapshot. An upload not extracted yet has no rows.
 func (s *Store) UploadExtraction(ctx context.Context, id int64) (Extraction, error) {
 	var ex Extraction
-	err := pgx.BeginTxFunc(ctx, s.db, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, "SELECT warnings FROM uploads WHERE id = $1", id).Scan(&ex.Warnings); err != nil {
-			return notFoundOr(err, "read upload warnings")
-		}
-		var err error
-		if ex.Rows, err = loadUploadRows(ctx, tx, id); err != nil {
-			return err
-		}
-		ex.Conflicts, err = loadUploadConflicts(ctx, tx, id)
+	err := pgx.BeginTxFunc(ctx, s.db, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) (err error) {
+		ex, err = loadExtraction(ctx, tx, id)
 		return err
 	})
 	if err != nil {
