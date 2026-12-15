@@ -106,6 +106,13 @@ Pon en `deploy/.env` los tres valores generados en sus variables, **las mismas c
 (usuario `dwt_app`) y `MIGRATE_DATABASE_URL` (usuario `dwt_migrate`)**, `DOMAIN` (el host DuckDNS), `PUBLIC_URL`
 (`https://` + `DOMAIN`), `DWT_IMAGE` (la etiqueta construida) y deja `TRUSTED_PROXY=172.28.0.10`.
 
+**Qué ve cada contenedor.** `deploy/.env` solo se usa para interpolar: el Compose le pasa a cada servicio únicamente lo que
+necesita. `app` recibe `DATABASE_URL` (rol `dwt_app`, sin DDL) y sus variables propias, pero **no** las contraseñas de
+`postgres`/`dwt_migrate` ni `MIGRATE_DATABASE_URL`; `migrate` recibe solo `MIGRATE_DATABASE_URL`; `postgres` recibe las
+tres contraseñas para crear los roles. Así, si alguien ejecutara código en `app` (corre Chromium con `--no-sandbox`), no
+llegaría a Postgres como superusuario ni como dueño del esquema. Si agregas una variable nueva a la aplicación, añádela
+también al bloque `environment:` de `app` en `deploy/docker-compose.yml`.
+
 **`TRUSTED_PROXY`**: Caddy tiene la dirección fija `172.28.0.10` en la red `edge` de Compose (`172.28.0.0/24`). El
 servidor solo cree en `X-Forwarded-For` cuando el par TCP es esa IP; Caddy descarta el que mande el cliente y pone la IP
 real. No lo amplíes a la subred.

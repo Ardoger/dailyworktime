@@ -21,11 +21,11 @@
 		max_size 11MB
 	}
 
+	# No read_timeout toward the app: the ZIP route renders every PNG before writing its
+	# first byte (the app gives it a 15 min write deadline), and a shorter proxy timeout
+	# would turn a large week into a 502.
 	reverse_proxy app:8080 {
 		header_up X-Forwarded-For {remote_host}
-		transport http {
-			read_timeout 60s
-		}
 	}
 
 	log {

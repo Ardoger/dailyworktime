@@ -41,20 +41,26 @@ stamp=$(date -u +%Y%m%dT%H%M%SZ)
 db_file="$backup_dir/db-$stamp.dump"
 files_file="$backup_dir/storage-$stamp.tar.gz"
 
-# write_out FILE: stdin -> FILE (encrypted when a key is configured), mode 600.
+# write_out FILE: stdin -> FILE.part (encrypted when a key is configured), mode 600.
+# The file only gets its final name in finalize, after the whole pipeline succeeded, so a
+# failed pg_dump or tar never leaves something that looks like a good backup.
 write_out() {
   local target=$1
   if [ -n "$age_recipient" ]; then
     local recipient_arg=(-r "$age_recipient")
     [ -f "$age_recipient" ] && recipient_arg=(-R "$age_recipient")
     age "${recipient_arg[@]}" -o "$target.age.part"
-    mv "$target.age.part" "$target.age"
-    chmod 600 "$target.age"
   else
     cat >"$target.part"
-    mv "$target.part" "$target"
-    chmod 600 "$target"
   fi
+}
+
+# finalize FILE: gives the finished .part its final name.
+finalize() {
+  local target=$1
+  [ -n "$age_recipient" ] && target="$target.age"
+  chmod 600 "$target.part"
+  mv "$target.part" "$target"
 }
 
 cleanup() { rm -f "$backup_dir"/*.part "$backup_dir"/*.age.part; }
@@ -62,9 +68,11 @@ trap cleanup EXIT
 
 docker compose -f "$compose_file" exec -T postgres \
   pg_dump -U postgres -d dailyworktime --format=custom --compress=9 | write_out "$db_file"
+finalize "$db_file"
 
 docker run --rm --network none --entrypoint tar -v "$storage_volume":/data:ro "$tool_image" \
   -C /data -czf - . | write_out "$files_file"
+finalize "$files_file"
 
 # Rotation: only this script's own file names, older than RETENTION_DAYS.
 find "$backup_dir" -maxdepth 1 -type f \

@@ -65,6 +65,11 @@ if [ "$tables" != "0" ]; then
   exit 1
 fi
 
+# Same layout as 01-roles.sql in the init script, for a database created here: dwt_migrate
+# (NOINHERIT; the superuser can still SET ROLE to it) owns public, dwt_app gets the data
+# grants on whatever dwt_migrate creates.
+psql_pg -d "$restore_db" -c "ALTER SCHEMA public OWNER TO dwt_migrate; REVOKE ALL ON SCHEMA public FROM PUBLIC; GRANT USAGE ON SCHEMA public TO dwt_app; ALTER DEFAULT PRIVILEGES FOR ROLE dwt_migrate IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO dwt_app; ALTER DEFAULT PRIVILEGES FOR ROLE dwt_migrate IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO dwt_app"
+
 read_in "$db_file" | docker compose -f "$compose_file" exec -T postgres \
   pg_restore -U postgres -d "$restore_db" --exit-on-error --no-privileges --role=dwt_migrate
 # --no-privileges: grants are re-applied below, the same ones the init script gives.

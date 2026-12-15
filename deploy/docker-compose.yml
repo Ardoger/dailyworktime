@@ -2,6 +2,8 @@
 # Put the production .env next to this file (copy deploy/.env.example to deploy/.env,
 # chmod 600, never commit it) and run from the repo root:
 #   docker compose -f deploy/docker-compose.yml up -d
+# The .env is only used for interpolation: each service lists the variables it gets, so
+# the app never sees the Postgres or schema-owner credentials.
 # `migrate` runs once (dailyworktime migrate up) and `app` waits for it to finish.
 # River UI and metrics are never published: no service exposes more than the ports below.
 name: dailyworktime
@@ -36,9 +38,8 @@ services:
     image: ${DWT_IMAGE:-dailyworktime:latest}
     command: ["migrate", "up"]
     restart: "no"
-    env_file: .env
     environment:
-      # The schema owner's URL replaces the application's one.
+      # The only secret this service gets: the schema owner's URL (the app never does).
       DATABASE_URL: ${MIGRATE_DATABASE_URL:?set MIGRATE_DATABASE_URL in deploy/.env}
     depends_on:
       postgres:
@@ -53,8 +54,24 @@ services:
   app:
     image: ${DWT_IMAGE:-dailyworktime:latest}
     restart: unless-stopped
-    env_file: .env
     environment:
+      # Only what the app needs, interpolated from deploy/.env: never the Postgres
+      # superuser or dwt_migrate passwords, nor MIGRATE_DATABASE_URL (code execution in
+      # the app must not reach Postgres as superuser or schema owner).
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in deploy/.env}
+      PUBLIC_URL: ${PUBLIC_URL:?set PUBLIC_URL in deploy/.env}
+      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in deploy/.env}
+      TRUSTED_PROXY: ${TRUSTED_PROXY:-172.28.0.10}
+      TEXT_READER: ${TEXT_READER:-ocr}
+      CHROMIUM_NO_SANDBOX: ${CHROMIUM_NO_SANDBOX:-true}
+      CLAUDE_MODEL: ${CLAUDE_MODEL:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
       # The image binds 0.0.0.0:8080 inside the container; the port is not published.
       HTTP_ADDR: 0.0.0.0:8080
       STORAGE_DIR: /var/lib/dailyworktime
