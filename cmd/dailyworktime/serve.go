@@ -14,6 +14,7 @@ import (
 	"github.com/Ardoger/dailyworktime/internal/config"
 	"github.com/Ardoger/dailyworktime/internal/httpapi"
 	"github.com/Ardoger/dailyworktime/internal/jobs"
+	"github.com/Ardoger/dailyworktime/internal/ocr"
 	"github.com/Ardoger/dailyworktime/internal/render"
 	"github.com/Ardoger/dailyworktime/internal/store"
 	"github.com/Ardoger/dailyworktime/internal/vision"
@@ -52,17 +53,9 @@ func runServe(ctx context.Context, cfg config.Config, args []string, _ io.Writer
 		slog.WarnContext(ctx, "database unreachable at startup", "error", err)
 	}
 
-	// Without a key the text is not read: uploads reach the review with the
-	// grid only and the admin captures the text.
-	var reader vision.Reader
-	if cfg.AnthropicAPIKey != "" {
-		client, err := vision.New(vision.Options{APIKey: cfg.AnthropicAPIKey, Model: cfg.ClaudeModel})
-		if err != nil {
-			return err
-		}
-		reader = client
-	} else {
-		slog.WarnContext(ctx, "ANTHROPIC_API_KEY not set: uploads will not have their text read")
+	reader, err := textReader(ctx, cfg)
+	if err != nil {
+		return err
 	}
 
 	st := store.New(pool)
@@ -139,4 +132,22 @@ func runServe(ctx context.Context, cfg config.Config, args []string, _ io.Writer
 	}
 	slog.Info("stopped")
 	return nil
+}
+
+// textReader picks who reads the image text: Claude only when TEXT_READER is
+// claude and there is an API key, else the local OCR. Without Tesseract the
+// server still starts; each upload then reaches the review with a clear
+// warning and the admin captures the text.
+func textReader(ctx context.Context, cfg config.Config) (vision.Reader, error) {
+	if cfg.TextReader == config.TextReaderClaude {
+		if cfg.AnthropicAPIKey != "" {
+			return vision.New(vision.Options{APIKey: cfg.AnthropicAPIKey, Model: cfg.ClaudeModel})
+		}
+		slog.WarnContext(ctx, "TEXT_READER=claude without ANTHROPIC_API_KEY: using the local OCR")
+	}
+	r := ocr.New(ocr.Options{Path: cfg.TesseractPath})
+	if err := r.Err(); err != nil {
+		slog.WarnContext(ctx, "OCR unavailable: uploads will not have their text read until Tesseract is installed", "error", err)
+	}
+	return r, nil
 }

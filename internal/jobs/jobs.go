@@ -35,8 +35,9 @@ type Config struct {
 	Originals Originals
 	// Extractor finds the grid and colors; nil uses extract.GridExtractor.
 	Extractor extract.Extractor
-	// Reader reads the text with Claude. nil (no ANTHROPIC_API_KEY) leaves
-	// the text for the admin to capture in the review.
+	// Reader reads the text: the local OCR (ocr.Reader, which reads on the
+	// grid) or Claude. nil leaves the text for the admin to capture in the
+	// review.
 	Reader vision.Reader
 	// AfterPublish runs once a version is published; nil does nothing yet
 	// (rendering and deliveries plug in here).

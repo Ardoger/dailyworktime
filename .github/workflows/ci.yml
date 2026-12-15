@@ -37,6 +37,12 @@ jobs:
       TEST_DATABASE_URL: postgres://dwt:dwt-ci-only@127.0.0.1:5432/dwt_test?sslmode=disable
     steps:
       - uses: actions/checkout@v4
+      # Tesseract with the Spanish data, for the OCR tests of internal/ocr (they skip without it).
+      - name: Install Tesseract
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-spa
+          tesseract --version
       # go.mod says "go 1.26.0", which pins the first release and its known stdlib
       # vulnerabilities (govulncheck fails on them): track the latest 1.26.x patch instead.
       - uses: actions/setup-go@v5

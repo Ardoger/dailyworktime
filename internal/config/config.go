@@ -18,6 +18,12 @@ const (
 	DefaultStorageDir  = "storage"
 	DefaultSMTPPort    = 587
 
+	// Text readers of TEXT_READER (Config.TextReader): the local OCR with
+	// Tesseract (default; TESSERACT_PATH or tesseract in PATH) or Claude,
+	// which also needs ANTHROPIC_API_KEY.
+	TextReaderOCR    = "ocr"
+	TextReaderClaude = "claude"
+
 	minSessionSecretLen = 32
 	redacted            = "[redacted]"
 )
@@ -33,6 +39,8 @@ type Config struct {
 	PublicURL          string
 	StorageDir         string
 	SessionSecret      string
+	TextReader         string
+	TesseractPath      string
 	AnthropicAPIKey    string
 	ClaudeModel        string
 	TelegramBotToken   string
@@ -50,7 +58,7 @@ type Config struct {
 // Keys lists every variable Load reads.
 var Keys = []string{
 	"DATABASE_URL", "MIGRATE_DATABASE_URL", "HTTP_ADDR", "PUBLIC_URL", "STORAGE_DIR", "SESSION_SECRET",
-	"ANTHROPIC_API_KEY", "CLAUDE_MODEL", "TELEGRAM_BOT_TOKEN",
+	"TEXT_READER", "TESSERACT_PATH", "ANTHROPIC_API_KEY", "CLAUDE_MODEL", "TELEGRAM_BOT_TOKEN",
 	"SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM", "CHROMIUM_PATH", "TRUSTED_PROXY",
 }
 
@@ -75,6 +83,8 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		PublicURL:          strings.TrimRight(get("PUBLIC_URL", ""), "/"),
 		StorageDir:         get("STORAGE_DIR", DefaultStorageDir),
 		SessionSecret:      get("SESSION_SECRET", ""),
+		TextReader:         strings.ToLower(get("TEXT_READER", TextReaderOCR)),
+		TesseractPath:      get("TESSERACT_PATH", ""),
 		AnthropicAPIKey:    get("ANTHROPIC_API_KEY", ""),
 		ClaudeModel:        get("CLAUDE_MODEL", DefaultClaudeModel),
 		TelegramBotToken:   get("TELEGRAM_BOT_TOKEN", ""),
@@ -91,6 +101,9 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		errs = append(errs, errors.New("SMTP_PORT must be a port number (1-65535)"))
 	}
 	c.SMTPPort = port
+	if c.TextReader != TextReaderOCR && c.TextReader != TextReaderClaude {
+		errs = append(errs, errors.New("TEXT_READER must be ocr or claude"))
+	}
 	if c.SessionSecret != "" && len(c.SessionSecret) < minSessionSecretLen {
 		errs = append(errs, fmt.Errorf("SESSION_SECRET must have at least %d characters", minSessionSecretLen))
 	}
@@ -175,6 +188,8 @@ func (c Config) LogValue() slog.Value {
 		slog.String("PUBLIC_URL", c.PublicURL),
 		slog.String("STORAGE_DIR", c.StorageDir),
 		slog.String("SESSION_SECRET", redact(c.SessionSecret)),
+		slog.String("TEXT_READER", c.TextReader),
+		slog.String("TESSERACT_PATH", c.TesseractPath),
 		slog.String("ANTHROPIC_API_KEY", redact(c.AnthropicAPIKey)),
 		slog.String("CLAUDE_MODEL", c.ClaudeModel),
 		slog.String("TELEGRAM_BOT_TOKEN", redact(c.TelegramBotToken)),

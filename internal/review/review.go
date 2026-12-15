@@ -99,8 +99,9 @@ type Row struct {
 type Cell struct {
 	Day     schedule.Day
 	RawText string
-	// ColorHex, MutatorCode and Confidence come from the grid; Confidence
-	// is nil when there was no grid for this row.
+	// ColorHex and MutatorCode come from the grid. Confidence is the lower
+	// of the color's and the text's (when the reader measures it, as OCR
+	// does); nil when neither was measured.
 	ColorHex    string
 	MutatorCode string
 	Confidence  *float64
@@ -268,6 +269,9 @@ func mergeRow(index int, p pair, hasGrid, hasRead bool) Row {
 	if p.r != nil {
 		row.Kind = p.r.Kind
 		row.RawName = cleanRaw(p.r.Name, row.warn, "el nombre")
+		if c := p.r.NameConfidence; c != nil && *c < vision.LowConfidence && row.RawName != "" {
+			row.warn("Nombre dudoso (lectura con confianza %.2f): confirma «%s».", *c, row.RawName)
+		}
 	} else {
 		row.Kind = gridKind(p.g.Kind)
 	}
@@ -288,8 +292,19 @@ func mergeRow(index int, p pair, hasGrid, hasRead bool) Row {
 	for d := range row.Cells {
 		c := &row.Cells[d]
 		c.Day = schedule.Day(d + 1)
+		var textConf *float64
 		if p.r != nil && d < len(p.r.Cells) {
 			c.RawText = cleanRaw(p.r.Cells[d], c.warn, "la celda")
+			if d < len(p.r.CellConfidence) {
+				textConf = &p.r.CellConfidence[d]
+			}
+		}
+		if textConf != nil && *textConf < vision.LowConfidence {
+			// The cell's confidence is the lower of text and color, so the
+			// review highlights it either way.
+			conf := *textConf
+			c.Confidence = &conf
+			c.warn("Texto dudoso (lectura con confianza %.2f): confirma lo que dice la celda.", conf)
 		}
 		if p.g == nil || p.g.Kind != extract.RowEmployee {
 			continue
@@ -300,7 +315,9 @@ func mergeRow(index int, p pair, hasGrid, hasRead bool) Row {
 		}
 		c.MutatorCode = gc.Mutator
 		conf := gc.Confidence
-		c.Confidence = &conf
+		if c.Confidence == nil || conf < *c.Confidence {
+			c.Confidence = &conf
+		}
 		if conf < LowConfidence {
 			c.warn("Color dudoso (confianza %.2f): confirma el mutador.", conf)
 		}

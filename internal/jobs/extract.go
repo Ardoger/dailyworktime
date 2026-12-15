@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"log/slog"
 	"time"
 
@@ -24,7 +25,18 @@ const extractAttempts = 3
 // cause stays in the server log.
 const msgExtractFailed = "no se pudo procesar la imagen; vuelve a subirla o revisa el registro del servidor"
 
+// msgReaderUnavailable tells the admin why the text was not read when the
+// text reader cannot run on the server (Tesseract missing or failing).
+const msgReaderUnavailable = "El lector de texto (OCR) no está disponible en el servidor: instala Tesseract " +
+	"(tesseract-ocr y tesseract-ocr-spa) o revisa TESSERACT_PATH. Mientras tanto, captura el texto en la revisión."
+
 const failTimeout = 10 * time.Second
+
+// gridReader is a text reader that reads the cells of the grid the extractor
+// already found (ocr.Reader); it needs the grid and the rules' statuses.
+type gridReader interface {
+	ReadGrid(ctx context.Context, img image.Image, grid *extract.Grid, rules schedule.Rules) (*vision.Result, error)
+}
 
 // uploadStore is the part of the store the extract worker needs.
 type uploadStore interface {
@@ -144,16 +156,28 @@ func (w *extractWorker) extract(ctx context.Context, id int64) error {
 	}
 
 	var read *vision.Result
+	var readWarning string
+	gr, onGrid := w.reader.(gridReader)
 	switch {
 	case w.reader == nil:
-		w.logger.WarnContext(ctx, "extract: no vision reader configured", "upload_id", id)
+		w.logger.WarnContext(ctx, "extract: no text reader configured", "upload_id", id)
+	case onGrid && grid == nil:
+		// The OCR reader crops the grid's cells: without a grid it has nothing to read.
+		w.logger.WarnContext(ctx, "extract: text not read without a grid", "upload_id", id)
 	default:
-		read, err = w.reader.Read(ctx, data)
+		if onGrid {
+			read, err = gr.ReadGrid(ctx, img, grid, rules)
+		} else {
+			read, err = w.reader.Read(ctx, data)
+		}
 		switch {
 		case vision.NeedsReview(err):
 			// A person has to capture the text; the grid still helps.
 			w.logger.WarnContext(ctx, "extract: text not read", "upload_id", id, "error", err)
 			read = nil
+			if errors.Is(err, vision.ErrUnavailable) {
+				readWarning = msgReaderUnavailable
+			}
 		case err != nil:
 			return fmt.Errorf("read text: %w", err)
 		}
@@ -163,6 +187,9 @@ func (w *extractWorker) extract(ctx context.Context, id int64) error {
 	}
 
 	res := review.Merge(grid, read, cat, rules)
+	if readWarning != "" {
+		res.Warnings = append(res.Warnings, readWarning)
+	}
 	return w.store.CompleteExtraction(ctx, id, toExtraction(res))
 }
 
