@@ -141,26 +141,37 @@ jobs:
             fi
           done
           docker rm probe >/dev/null
-      # Starts the server without a database (/api/health answers 503, the
-      # healthcheck fails) and checks that no repository, secret or source map
-      # file is served (SEGURIDAD 18).
-      - name: Smoke test (health and exposed files)
+      # Runs the image against a throwaway Postgres: migrate up, serve, the
+      # healthcheck passes; no repository, secret or source map file is served
+      # (SEGURIDAD 18); once the database stops, the healthcheck fails.
+      - name: Smoke test (migrate, health and exposed files)
         run: |
           set -eu
-          docker run -d --name dwt -p 127.0.0.1:8080:8080 \
-            -e DATABASE_URL=postgres://dwt@127.0.0.1:1/none \
-            -e PUBLIC_URL=http://127.0.0.1:8080 \
-            -e SESSION_SECRET="$(openssl rand -hex 32)" \
-            "$IMAGE"
-          for _ in $(seq 30); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/health || true)
-            [ "$code" = 503 ] && break
+          dump_logs() { docker logs dwt 2>&1 || true; }
+          trap 'docker rm -f dwt pg >/dev/null 2>&1 || true; docker network rm dwt-ci >/dev/null 2>&1 || true' EXIT
+          docker network create dwt-ci >/dev/null
+          pgpass=$(openssl rand -hex 16)
+          docker run -d --name pg --network dwt-ci \
+            -e POSTGRES_USER=dwt -e POSTGRES_DB=dwt -e POSTGRES_PASSWORD="$pgpass" postgres:17 >/dev/null
+          for _ in $(seq 60); do
+            docker exec pg pg_isready -U dwt -d dwt -h 127.0.0.1 >/dev/null 2>&1 && break
             sleep 1
           done
-          [ "$code" = 503 ] || { docker logs dwt; exit 1; }
-          if docker exec dwt /usr/local/bin/dailyworktime healthcheck; then
-            echo "healthcheck passed without a database"; exit 1
-          fi
+          db_url="postgres://dwt:${pgpass}@pg:5432/dwt?sslmode=disable"
+          docker run --rm --network dwt-ci -e DATABASE_URL="$db_url" "$IMAGE" migrate up
+          docker run -d --name dwt --network dwt-ci -p 127.0.0.1:8080:8080 \
+            -e DATABASE_URL="$db_url" \
+            -e PUBLIC_URL=http://127.0.0.1:8080 \
+            -e SESSION_SECRET="$(openssl rand -hex 32)" \
+            "$IMAGE" >/dev/null
+          code=000
+          for _ in $(seq 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/health || true)
+            [ "$code" = 200 ] && break
+            sleep 1
+          done
+          [ "$code" = 200 ] || { echo "/api/health = $code"; dump_logs; exit 1; }
+          docker exec dwt /usr/local/bin/dailyworktime healthcheck || { dump_logs; exit 1; }
           for path in /.env /.git/config /.git/HEAD /backup.sql /dump.sql /docker-compose.yml /go.mod \
                       /main.js.map /storage/ /uploads/ /api/../.env /%2e%2e/.env; do
             body=$(curl -s --path-as-is -o - -w '\n%{http_code}' "http://127.0.0.1:8080$path")
@@ -169,7 +180,16 @@ jobs:
               echo "GET $path answered $code with something other than the SPA"; exit 1
             fi
           done
-          docker rm -f dwt
+          # Without the database the healthcheck must fail (503, or the server is gone).
+          docker stop pg >/dev/null
+          failed=no
+          for _ in $(seq 20); do
+            if ! docker exec dwt /usr/local/bin/dailyworktime healthcheck >/dev/null 2>&1; then
+              failed=yes; break
+            fi
+            sleep 1
+          done
+          [ "$failed" = yes ] || { echo "healthcheck still passes without a database"; dump_logs; exit 1; }
       - name: Install Trivy
         run: |
           set -eu
