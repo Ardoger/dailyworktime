@@ -72,10 +72,11 @@ psql_pg -d "$restore_db" -c "ALTER SCHEMA public OWNER TO dwt_migrate; REVOKE AL
 
 read_in "$db_file" | docker compose -f "$compose_file" exec -T postgres \
   pg_restore -U postgres -d "$restore_db" --exit-on-error --role=dwt_migrate
-# The dump's own ACLs are restored (no --no-privileges, no blanket GRANT afterwards): each object's
-# REVOKE ALL + GRANT replaces the default privileges set above, so the revokes made by the
-# migrations (goose_db_version and its sequence, river_migration) survive and dwt_app keeps
-# no write access to the migration history, exactly as after migrate up.
+# pg_dump only emits ACL differences from the owner-only default, so it never writes a REVOKE:
+# the default privileges set above (or by 01-roles.sql in an existing database) give dwt_app DML
+# on every restored table. Re-apply exactly the revokes of migrations 00002 and 00006, so dwt_app
+# cannot write the migration history, as after migrate up.
+psql_pg -d "$restore_db" -c "REVOKE ALL ON TABLE public.goose_db_version FROM dwt_app; REVOKE ALL ON SEQUENCE public.goose_db_version_id_seq FROM dwt_app; DO \$\$ BEGIN IF to_regclass('public.river_migration') IS NOT NULL THEN REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public.river_migration FROM dwt_app; END IF; END \$\$"
 echo "database restored into $restore_db: $(psql_pg -d "$restore_db" -c "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'") tables"
 
 if [ -n "$files_file" ]; then
