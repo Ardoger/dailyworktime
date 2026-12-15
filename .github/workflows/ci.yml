@@ -223,7 +223,10 @@ jobs:
       - name: shellcheck
         run: shellcheck deploy/*.sh deploy/*/*.sh
       - name: docker compose config (example .env)
-        run: docker compose --env-file deploy/.env.example -f deploy/docker-compose.yml config --quiet
+        # The services' env_file is deploy/.env, which must exist: use the example (placeholders only).
+        run: |
+          cp deploy/.env.example deploy/.env
+          docker compose --env-file deploy/.env -f deploy/docker-compose.yml config --quiet
       - name: Caddyfile validate
         run: |
           docker run --rm -e DOMAIN=example.duckdns.org -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
