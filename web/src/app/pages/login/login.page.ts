@@ -6,14 +6,14 @@ import { toApiError } from '../../core/api/api-error';
 import { SessionService } from '../../core/auth/session.service';
 
 /** Only local paths are followed after signing in, so ?volver= cannot send the user to another site. */
-function safeReturn(url: string): string {
+function safeReturn(url: string, home: string): string {
   if (!url.startsWith('/') || url.startsWith('//') || url.startsWith('/\\') || url.startsWith('/entrar')) {
-    return '/inicio';
+    return home;
   }
   return url;
 }
 
-/** /entrar: admin sign-in. Employees will sign in with Telegram (F5). */
+/** /entrar: admin sign-in; each role lands on its own home. Employees will sign in with Telegram (F5). */
 @Component({
   selector: 'app-login-page',
   imports: [ReactiveFormsModule],
@@ -48,8 +48,8 @@ export class LoginPage {
     this.error.set('');
     const { email, password } = this.form.getRawValue();
     try {
-      await this.session.login(email, password);
-      await this.router.navigateByUrl(safeReturn(this.volver() ?? ''));
+      const me = await this.session.login(email, password);
+      await this.router.navigateByUrl(safeReturn(this.volver() ?? '', me.role === 'employee' ? '/mi-horario' : '/inicio'));
     } catch (e: unknown) {
       const err = toApiError(e);
       if (err.status === 401) {

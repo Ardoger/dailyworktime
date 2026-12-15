@@ -70,6 +70,14 @@ func (f *fakeRepo) AdminByID(_ context.Context, id int64) (store.Admin, error) {
 	return store.Admin{}, store.ErrNotFound
 }
 
+// Employee knows one active employee, id 7.
+func (f *fakeRepo) Employee(_ context.Context, id int64) (store.Employee, error) {
+	if id == 7 {
+		return store.Employee{ID: 7, DisplayName: "Lola", Active: true}, nil
+	}
+	return store.Employee{}, store.ErrNotFound
+}
+
 func (f *fakeRepo) SetAdminPassword(_ context.Context, id int64, hash string, revoke bool) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -642,7 +650,7 @@ func TestRoleOfEachSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := do(t, env.h, env.req(http.MethodGet, "/api/auth/me", emp, false))
-	if me := decodeBody[meResponse](t, rec); rec.Code != http.StatusOK || me.Role != "employee" || me.ID != 7 {
+	if me := decodeBody[meResponse](t, rec); rec.Code != http.StatusOK || me.Role != "employee" || me.ID != 7 || me.Name != "Lola" {
 		t.Errorf("employee me = %d %s", rec.Code, rec.Body.String())
 	}
 	if got := env.status(http.MethodGet, "/api/admin/x", emp, false); got != http.StatusForbidden {

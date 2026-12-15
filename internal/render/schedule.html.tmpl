@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<meta name="viewport" content="width=1080">
+<title>Horario de {{.Name}}</title>
+<style>
+  /* Values copied from web/src/styles (_tokens, _palettes: bluenavy, light). */
+  :root {
+    --color-bg: #f8f8f8;
+    --color-surface: #ffffff;
+    --color-surface-alt: #f3f3f3;
+    --color-border: #d7d7d7;
+    --color-text: #3a3a3a;
+    --color-text-muted: #6d6d6d;
+    --color-primary: #00365a;
+    --color-primary-contrast: #ffffff;
+    --color-primary-soft: rgba(0, 54, 90, 0.12);
+    --color-warning: #85691a;
+    --color-warning-soft: rgba(133, 105, 26, 0.14);
+    --vien-gradient: linear-gradient(to right, #015994, #00365a, #00538a);
+    --shadow-card: 0 1px 15px rgba(0, 0, 0, 0.04), 0 1px 6px rgba(0, 0, 0, 0.04);
+    --radius: 0.5rem;
+    --radius-card: 0.75rem;
+    --font-sans: 'Nunito', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; width: 1080px; overflow-x: hidden; }
+  body { background: var(--color-bg); color: var(--color-text); font-family: var(--font-sans); font-size: 30px; line-height: 1.35; }
+  .sheet { padding: 48px; }
+  header { background: var(--vien-gradient); color: var(--color-primary-contrast); border-radius: var(--radius-card); padding: 36px 40px; }
+  header h1 { margin: 0; font-size: 56px; line-height: 1.15; overflow-wrap: anywhere; }
+  header .zone { margin-top: 8px; font-size: 34px; font-weight: 700; opacity: 0.92; overflow-wrap: anywhere; }
+  header .week { margin-top: 4px; font-size: 30px; opacity: 0.92; }
+  .card { margin-top: 32px; background: var(--color-surface); border-radius: var(--radius-card); box-shadow: var(--shadow-card); overflow: hidden; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  th { background: var(--color-surface-alt); color: var(--color-text-muted); font-size: 24px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; text-align: left; padding: 20px 24px; }
+  td { padding: 24px; border-top: 1px solid var(--color-border); vertical-align: middle; overflow-wrap: anywhere; }
+  col.day { width: 24%; } col.entry { width: 18%; } col.lunch { width: 28%; } col.note { width: 30%; }
+  .day-name { font-weight: 700; }
+  .day-date { display: block; color: var(--color-text-muted); font-size: 24px; }
+  .entry { font-size: 38px; font-weight: 800; color: var(--color-primary); }
+  .lunch { font-size: 32px; font-weight: 700; }
+  tr.off td { background: var(--color-surface-alt); }
+  tr.off .entry, tr.off .lunch { color: var(--color-text-muted); font-weight: 400; }
+  .tentative { display: inline-block; margin-left: 8px; padding: 2px 14px; border-radius: 50px; background: var(--color-warning-soft); color: var(--color-warning); font-size: 22px; font-weight: 700; vertical-align: middle; }
+  .note { color: var(--color-text); }
+  tr.off .note { color: var(--color-text-muted); }
+  footer { margin-top: 24px; color: var(--color-text-muted); font-size: 24px; }
+  footer p { margin: 6px 0; }
+</style>
+</head>
+<body>
+<main class="sheet">
+  <header>
+    <h1>{{.Name}}</h1>
+    <div class="zone">{{.Zone}}</div>
+    <div class="week">Semana del {{.Range}}</div>
+  </header>
+  <section class="card">
+    <table>
+      <colgroup><col class="day"><col class="entry"><col class="lunch"><col class="note"></colgroup>
+      <thead>
+        <tr><th>Día</th><th>Entrada</th><th>Hora de comida</th><th>Actividad / Nota</th></tr>
+      </thead>
+      <tbody>
+{{- range .Days}}
+        <tr{{if .Off}} class="off"{{end}}>
+          <td><span class="day-name">{{.Name}}</span><span class="day-date">{{.Date}}</span></td>
+          <td class="entry">{{.Entry}}</td>
+          <td class="lunch">{{.Lunch}}{{if .Tentative}}<span class="tentative">tentativa</span>{{end}}</td>
+          <td class="note">{{.Note}}</td>
+        </tr>
+{{- end}}
+      </tbody>
+    </table>
+  </section>
+  <footer>
+{{- if .HasTentative}}
+    <p>Hora de comida tentativa: puede cambiar.</p>
+{{- end}}
+{{- with .UpdatedText}}
+    <p>Actualizado: {{.}}</p>
+{{- end}}
+  </footer>
+</main>
+</body>
+</html>

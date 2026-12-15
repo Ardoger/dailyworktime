@@ -40,6 +40,7 @@ type Repo interface {
 	CreateAdmin(ctx context.Context, email, passwordHash string) (store.Admin, error)
 	AdminByEmail(ctx context.Context, email string) (store.Admin, error)
 	AdminByID(ctx context.Context, id int64) (store.Admin, error)
+	Employee(ctx context.Context, id int64) (store.Employee, error)
 	SetAdminPassword(ctx context.Context, id int64, passwordHash string, revokeSessions bool) error
 	CreateSession(ctx context.Context, sess store.Session) error
 	SessionByID(ctx context.Context, id []byte) (store.Session, error)
@@ -138,6 +139,30 @@ func (s *Service) CreateSession(ctx context.Context, subject string, subjectID i
 		return "", store.Session{}, err
 	}
 	return token, sess, nil
+}
+
+// ErrEmployeeInactive is returned when an employee does not exist or is no
+// longer active.
+var ErrEmployeeInactive = errors.New("employee not found or inactive")
+
+// CreateEmployeeSession opens a session for an active employee. The caller
+// must already have verified who the person is (Telegram login, F5): no HTTP
+// route calls this without that verification.
+func (s *Service) CreateEmployeeSession(ctx context.Context, employeeID int64) (string, store.Session, error) {
+	if _, err := s.ActiveEmployee(ctx, employeeID); err != nil {
+		return "", store.Session{}, err
+	}
+	return s.CreateSession(ctx, store.SubjectEmployee, employeeID)
+}
+
+// ActiveEmployee returns the employee of a session; ErrEmployeeInactive if
+// they were deleted or deactivated since.
+func (s *Service) ActiveEmployee(ctx context.Context, id int64) (store.Employee, error) {
+	e, err := s.repo.Employee(ctx, id)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && !e.Active) {
+		return store.Employee{}, ErrEmployeeInactive
+	}
+	return e, err
 }
 
 // Authenticate returns the live session of a cookie token. An expired one

@@ -1,6 +1,7 @@
 import { Routes } from '@angular/router';
 
 import { adminGuard } from './core/auth/admin.guard';
+import { employeeGuard } from './core/auth/employee.guard';
 
 // Paths are in Spanish so they never clash with the /api routes that share the origin.
 // `bare` routes render without the admin layout (sidebar, topnav).
@@ -11,6 +12,13 @@ export const routes: Routes = [
     title: 'Entrar · Horarios',
     data: { bare: true },
     loadComponent: () => import('./pages/login/login.page').then((m) => m.LoginPage),
+  },
+  {
+    path: 'mi-horario',
+    title: 'Mi horario · Horarios',
+    data: { bare: true },
+    canActivate: [employeeGuard],
+    loadComponent: () => import('./pages/my-schedule/my-schedule.page').then((m) => m.MySchedulePage),
   },
   {
     path: 'inicio',
@@ -39,6 +47,20 @@ export const routes: Routes = [
     data: { breadcrumb: 'Revisión' },
     canActivate: [adminGuard],
     loadComponent: () => import('./pages/review/review.page').then((m) => m.ReviewPage),
+  },
+  {
+    path: 'admin/semanas',
+    title: 'Semanas · Horarios',
+    data: { breadcrumb: 'Semanas' },
+    canActivate: [adminGuard],
+    loadComponent: () => import('./pages/weeks/weeks.page').then((m) => m.WeeksPage),
+  },
+  {
+    path: 'admin/semana/:start',
+    title: 'Semana · Horarios',
+    data: { breadcrumb: 'Semana' },
+    canActivate: [adminGuard],
+    loadComponent: () => import('./pages/week/week.page').then((m) => m.WeekPage),
   },
   {
     path: 'admin/colaboradores',

@@ -1,0 +1,48 @@
+<div class="page-header"><h1>Semanas</h1></div>
+
+@if (loading()) {
+  <p class="text-muted" role="status">Cargando semanas…</p>
+} @else if (loadError()) {
+  <div class="alert alert-danger" role="alert">
+    {{ loadError() }}
+    <button type="button" class="btn btn-sm" (click)="load()">Reintentar</button>
+  </div>
+} @else if (list().length === 0) {
+  <p class="text-muted">Todavía no hay semanas. <a routerLink="/admin/subir">Sube una imagen</a>.</p>
+} @else {
+  <section class="card">
+    <div class="table-scroll">
+      <table class="table table-dense">
+        <thead>
+          <tr>
+            <th>Semana</th>
+            <th>Versión</th>
+            <th>Publicada</th>
+            <th>Conflictos</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (w of list(); track w.week_start) {
+            <tr>
+              <td>{{ w.week_start }} a {{ w.week_end }}</td>
+              <td>
+                @if (w.published_version !== null) {
+                  v{{ w.published_version }}
+                } @else {
+                  <span class="badge badge-warning">Sin publicar</span>
+                }
+                @if (w.draft_version !== null) {
+                  <span class="badge">Borrador v{{ w.draft_version }}</span>
+                }
+              </td>
+              <td>{{ w.published_at ? (w.published_at | date: 'dd/MM/yyyy HH:mm') : '—' }}</td>
+              <td>{{ conflicts()[w.week_start] ?? '—' }}</td>
+              <td><a class="btn btn-sm btn-outline-primary" [routerLink]="['/admin/semana', w.week_start]">Ver</a></td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+}

@@ -1,5 +1,5 @@
-// Package jobs runs the slow tasks (extraction now; rendering and delivery
-// later) on River, a job queue stored in Postgres. River's tables are created
+// Package jobs runs the slow tasks (extraction, publication and rendering;
+// delivery later) on River, a job queue stored in Postgres. River's tables are created
 // by store.Migrate with the migrations role; the server only reads and writes
 // them. River UI is not part of the binary.
 package jobs
@@ -41,7 +41,10 @@ type Config struct {
 	// AfterPublish runs once a version is published; nil does nothing yet
 	// (rendering and deliveries plug in here).
 	AfterPublish AfterPublish
-	Logger       *slog.Logger
+	// Renderer renders the PNG of each person after a publication; nil
+	// queues no render jobs.
+	Renderer Renderer
+	Logger   *slog.Logger
 }
 
 // jobStore is what the workers of all the jobs need from the store.
@@ -72,7 +75,12 @@ func New(pool *pgxpool.Pool, cfg Config) (*Client, error) {
 		store: cfg.Store, originals: cfg.Originals, extractor: cfg.Extractor, reader: cfg.Reader, logger: cfg.Logger,
 	})
 
-	river.AddWorker(workers, &publishWorker{store: cfg.Store, after: cfg.AfterPublish, logger: cfg.Logger})
+	river.AddWorker(workers, &publishWorker{
+		store: cfg.Store, after: cfg.AfterPublish, renders: cfg.Renderer != nil, logger: cfg.Logger,
+	})
+	if cfg.Renderer != nil {
+		river.AddWorker(workers, &renderWorker{renderer: cfg.Renderer, logger: cfg.Logger})
+	}
 
 	rc, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Queues:     map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: defaultWorkers}},

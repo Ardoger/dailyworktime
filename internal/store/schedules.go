@@ -359,12 +359,23 @@ func (s *Store) WeekVersions(ctx context.Context, week time.Time) ([]Schedule, e
 // version 0 asks for the newest published one, or the newest draft if the
 // week has none. ErrNotFound means there is no such version.
 func (s *Store) ScheduleDetail(ctx context.Context, week time.Time, version int) (ScheduleDetail, error) {
+	return s.scheduleDetail(ctx, week, version, false)
+}
+
+// PublishedDetail returns the newest published version of the week with its
+// days and conflicts. ErrNotFound means the week has no published version.
+func (s *Store) PublishedDetail(ctx context.Context, week time.Time) (ScheduleDetail, error) {
+	return s.scheduleDetail(ctx, week, 0, true)
+}
+
+func (s *Store) scheduleDetail(ctx context.Context, week time.Time, version int, publishedOnly bool) (ScheduleDetail, error) {
 	var d ScheduleDetail
 	err := pgx.BeginTxFunc(ctx, s.db, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		var err error
 		d.Schedule, err = scanSchedule(tx.QueryRow(ctx,
 			"SELECT "+scheduleColumns+" FROM schedules WHERE week_start = $1 AND ($2 = 0 OR version = $2) "+
-				"ORDER BY (status = 'published') DESC, version DESC LIMIT 1", week.Format(time.DateOnly), version))
+				"AND (NOT $3 OR status = 'published') "+
+				"ORDER BY (status = 'published') DESC, version DESC LIMIT 1", week.Format(time.DateOnly), version, publishedOnly))
 		if err != nil {
 			return notFoundOr(err, "read schedule")
 		}

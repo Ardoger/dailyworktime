@@ -1,0 +1,179 @@
+<div class="page-header"><h1>Semana {{ start() }}</h1></div>
+
+<p><a routerLink="/admin/semanas">← Todas las semanas</a></p>
+
+@if (loading()) {
+  <p class="text-muted" role="status">Cargando semana…</p>
+} @else if (loadError()) {
+  <div class="alert alert-danger" role="alert">
+    {{ loadError() }}
+    <button type="button" class="btn btn-sm" (click)="reload()">Reintentar</button>
+  </div>
+} @else if (detail(); as d) {
+  <section class="card" aria-labelledby="sec-summary">
+    <h2 id="sec-summary" class="card-title">Resumen</h2>
+    <p>
+      {{ d.week_start }} a {{ d.week_end }} · versión {{ d.version }}
+      @if (d.status === 'published') {
+        <span class="badge badge-success">Publicada</span>
+      } @else {
+        <span class="badge badge-warning">Borrador</span>
+      }
+    </p>
+    @if (d.versions.length > 1) {
+      <p class="versions">
+        Versiones:
+        @for (v of d.versions; track v.version) {
+          <a [routerLink]="['/admin/semana', d.week_start]" [queryParams]="{ version: v.version }">v{{ v.version }}</a>
+        }
+      </p>
+    }
+    @if (!published) {
+      <p class="text-muted">Los borradores no tienen imagen ni ZIP: se generan al publicar.</p>
+    }
+    <div class="actions">
+      <button type="button" class="btn btn-outline-primary" [disabled]="busy() || !published" (click)="downloadZip()">
+        Descargar ZIP de la semana
+      </button>
+      @if (confirming()) {
+        <span role="alert">¿Recalcular con las reglas actuales? Se crea una nueva versión en borrador.</span>
+        <button type="button" class="btn btn-primary" [disabled]="busy()" (click)="recalculate()">Sí, recalcular</button>
+        <button type="button" class="btn" [disabled]="busy()" (click)="confirming.set(false)">Cancelar</button>
+      } @else {
+        <button type="button" class="btn btn-outline-primary" [disabled]="busy()" (click)="confirming.set(true)">Recalcular</button>
+      }
+    </div>
+  </section>
+
+  @if (error()) {
+    <div class="alert alert-danger" role="alert">{{ error() }}</div>
+  }
+
+  @for (z of d.zones; track z.id) {
+    <section class="card" [attr.aria-label]="'Zona ' + z.name">
+      <h2 class="card-title">{{ z.name }}</h2>
+      <div class="table-scroll">
+        <table class="table table-dense grid">
+          <thead>
+            <tr>
+              <th>Colaborador</th>
+              @for (n of dayNames; track n) {
+                <th>{{ n }}</th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @for (e of z.employees; track e.id) {
+              <tr>
+                <th scope="row" class="name-cell">
+                  <button type="button" class="link-button emp-name" (click)="select(z.name, e)">{{ e.name }}</button>
+                </th>
+                @for (day of e.days; track day.day) {
+                  <td class="day-cell" [class.has-conflict]="day.conflict" [style.background-color]="color(day)">
+                    @if (day.conflict) {
+                      <i class="simple-icon-exclamation conflict-icon" title="Conflicto en la zona este día" aria-label="Conflicto"></i>
+                    }
+                    @if (day.entry) {
+                      <div class="entry">{{ day.entry }}</div>
+                      @if (day.lunch_text) {
+                        <div class="lunch">
+                          {{ day.lunch_text }}
+                          @if (day.lunch_tentative) {
+                            <span class="badge">posible</span>
+                          }
+                        </div>
+                      }
+                    }
+                    @if (extra(day)) {
+                      <div class="extra">{{ extra(day) }}</div>
+                    }
+                  </td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      <h3 class="conflicts-title">Conflictos</h3>
+      @if (z.conflicts.length === 0) {
+        <p class="text-muted">Sin conflictos.</p>
+      } @else {
+        <div class="table-scroll">
+          <table class="table table-dense conflicts">
+            <thead>
+              <tr>
+                <th>Día</th>
+                <th>Tipo</th>
+                <th>Detalle</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (c of z.conflicts; track $index) {
+                <tr>
+                  <td>{{ dayName(c.day) }}</td>
+                  <td>
+                    {{ c.label }}
+                    @if (c.possible) {
+                      <span class="badge badge-warning">posible</span>
+                    }
+                  </td>
+                  <td>{{ c.detail }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </section>
+  }
+
+  @if (selected(); as e) {
+    <section class="card" aria-labelledby="sec-person">
+      <h2 id="sec-person" class="card-title">{{ e.name }} <span class="text-muted">· {{ selectedZone() }}</span></h2>
+      <div class="person">
+        <div class="table-scroll">
+          <table class="table table-dense person-table">
+            <thead>
+              <tr>
+                <th>Día</th>
+                <th>Entrada</th>
+                <th>Comida</th>
+                <th>Nota</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (day of e.days; track day.day) {
+                <tr>
+                  <td>{{ dayName(day.day) }}</td>
+                  <td>{{ day.entry ?? '—' }}</td>
+                  <td>
+                    {{ day.lunch_text || '—' }}
+                    @if (day.lunch_tentative) {
+                      <span class="badge">posible</span>
+                    }
+                  </td>
+                  <td>{{ extra(day) }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <div class="preview">
+          @if (previewUrl()) {
+            <img [src]="previewUrl()" alt="Imagen del horario de {{ e.name }}" />
+          } @else if (previewError()) {
+            <p class="text-muted" role="alert">{{ previewError() }}</p>
+          } @else if (published) {
+            <p class="text-muted" role="status">Cargando vista previa…</p>
+          } @else {
+            <p class="text-muted">La vista previa solo existe para versiones publicadas.</p>
+          }
+          <button type="button" class="btn btn-outline-primary" [disabled]="busy() || !published" (click)="downloadPng()">
+            Descargar PNG
+          </button>
+        </div>
+      </div>
+    </section>
+  }
+}

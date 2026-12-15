@@ -126,6 +126,26 @@ cambio queda en `audit_log`.
   tipado y la subida queda para revisión; un timeout o un fallo de la API se deja a los reintentos de River.
 - Ni la clave ni la imagen ni el cuerpo de la respuesta se escriben en los registros ni en los mensajes de error.
 
+## Imagen de horario (PNG)
+
+- `internal/render` arma la página de cada persona con `html/template` (todo texto leído de la imagen se escapa) y
+  los valores de los tokens de estilo de la web copiados en su CSS: nombre, zona, semana, tabla Día / Entrada / Hora de
+  comida / Actividad-Nota, guiones en descansos y status, indicador de comida tentativa y fecha de publicación (en la
+  zona horaria de las reglas de esa versión). Sin scripts, recursos externos ni fuentes remotas.
+- La captura usa un solo Chromium headless (`chromedp`, `CHROMIUM_PATH` o el Chrome/Chromium del sistema) con un
+  límite de 30 s por imagen: 1080 px de ancho y el alto de la página completa. El documento se carga desde memoria y
+  toda petición de red que intente la pestaña se rechaza.
+- Al publicar, el trabajo `publish` encola un trabajo `render` por colaborador. El PNG se guarda en
+  `STORAGE_DIR/renders/` con un nombre aleatorio y la tabla `renders` guarda el SHA-256 del contenido: solo se vuelve a
+  capturar si cambió lo que esa persona ve (la fecha de publicación no cuenta, así la imagen conserva la fecha de su
+  último cambio).
+- `GET /api/admin/weeks/{start}/employees/{id}.png` y `GET /api/admin/weeks/{start}/export.zip` (solo admin) usan la
+  última versión publicada de la semana. Si el PNG aún no existe o quedó viejo, **se genera en la petición** (no se
+  responde `409`); si la captura falla, `503` con un mensaje genérico. Semana sin publicar o persona fuera de ella:
+  `404`. El ZIP genera primero todas las imágenes y luego se envía en streaming, una entrada `zona-nombre.png` por
+  persona (sin acentos ni separadores de ruta; `-2`, `-3`… si dos nombres coinciden). Respuestas con `Content-Type`
+  correcto, `Content-Disposition: attachment` con nombre saneado, `nosniff` y `Cache-Control: no-store`.
+
 ## Pruebas
 
 ```sh
