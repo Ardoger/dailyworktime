@@ -8,7 +8,7 @@
 #   docker buildx build --platform linux/arm64 --build-arg VERSION=v0.4.0 -t dailyworktime .
 
 # --- Angular build -----------------------------------------------------------
-FROM --platform=$BUILDPLATFORM node:24.15.0-slim AS web
+FROM --platform=$BUILDPLATFORM node:26.15.0-slim AS web
 ENV NG_CLI_ANALYTICS=false \
     NPM_CONFIG_UPDATE_NOTIFIER=false
 WORKDIR /src/web
