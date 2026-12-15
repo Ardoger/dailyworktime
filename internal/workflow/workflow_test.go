@@ -124,7 +124,7 @@ func TestBuildReportsWhatKeepsTheUploadFromBeingPublished(t *testing.T) {
 		{"duplicate", []store.UploadRow{employeeRow(0, 10, "German", good), employeeRow(1, 10, "German", good)}, "German ya está en la fila 1"},
 		{"unreadable", []store.UploadRow{employeeRow(0, 10, "German", bad)}, "Martes"},
 		{"missing cells", []store.UploadRow{employeeRow(0, 10, "German", good[:5])}, "tiene 5 celdas"},
-		{"unknown mutator", []store.UploadRow{employeeRow(0, 10, "German", withMutator(good, "nope"))}, "mutador"},
+		{"unknown mutator", []store.UploadRow{employeeRow(0, 10, "German", withMutator(cells("1-2", "D", "D", "D", "D", "D", "D"), "nope"))}, "mutador"},
 	} {
 		ns, problems, err := Build(monday, nil, store.Extraction{Rows: tc.rows}, catalog(), schedule.DefaultRules())
 		if err != nil {

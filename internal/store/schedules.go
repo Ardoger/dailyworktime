@@ -160,7 +160,7 @@ func (s *Store) SaveSchedule(ctx context.Context, in NewSchedule) (Schedule, err
 		var err error
 		out, err = scanSchedule(tx.QueryRow(ctx,
 			"INSERT INTO schedules (week_start, upload_id, version, status, rules_snapshot, created_by, published_at, published_by, changed_employee_ids, job_id) "+
-				"VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $4 = 'published' THEN now() END, CASE WHEN $4 = 'published' THEN $6 END, $7, $8) "+
+				"VALUES ($1, $2, $3, $4, $5, $6::bigint, CASE WHEN $4::text = 'published' THEN now() END, CASE WHEN $4::text = 'published' THEN $6::bigint END, $7, $8) "+
 				"RETURNING "+scheduleColumns,
 			week, in.UploadID, version, status, in.Rules, in.AdminID, changed, in.JobID))
 		if err != nil {

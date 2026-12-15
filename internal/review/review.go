@@ -406,7 +406,7 @@ func matchNames(rows []Row, cat Catalog) {
 				r.warn("Colaborador nuevo: «%s» no está en %s; dalo de alta o elige a quién corresponde.", r.RawName, zoneName)
 			case 1:
 				e := found[0]
-				r.EmployeeID, r.Label =&e.ID, e.Name
+				r.EmployeeID, r.Label = &e.ID, e.Name
 				if !e.Active {
 					r.warn("%s está inactivo.", e.Name)
 				}
