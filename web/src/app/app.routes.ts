@@ -41,6 +41,20 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/review/review.page').then((m) => m.ReviewPage),
   },
   {
+    path: 'admin/semanas',
+    title: 'Semanas · Horarios',
+    data: { breadcrumb: 'Semanas' },
+    canActivate: [adminGuard],
+    loadComponent: () => import('./pages/weeks/weeks.page').then((m) => m.WeeksPage),
+  },
+  {
+    path: 'admin/semana/:start',
+    title: 'Semana · Horarios',
+    data: { breadcrumb: 'Semana' },
+    canActivate: [adminGuard],
+    loadComponent: () => import('./pages/week/week.page').then((m) => m.WeekPage),
+  },
+  {
     path: 'admin/colaboradores',
     title: 'Colaboradores · Horarios',
     data: { breadcrumb: 'Colaboradores' },

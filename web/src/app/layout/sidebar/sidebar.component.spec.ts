@@ -20,7 +20,7 @@ describe('SidebarComponent', () => {
     expect(hrefs).toEqual([
       '/inicio',
       '/admin/subir',
-      '/proximamente/semanas',
+      '/admin/semanas',
       '/admin/colaboradores',
       '/admin/reglas',
     ]);

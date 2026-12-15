@@ -31,6 +31,13 @@ export class ApiService {
     return this.http.post<T>(`${API_BASE}${path}`, body).pipe(catchError((e: unknown) => throwError(() => toApiError(e))));
   }
 
+  /** A binary download (PNG, ZIP) through the session cookie; failures map to ApiError. */
+  getBlob(path: string): Observable<Blob> {
+    return this.http
+      .get(`${API_BASE}${path}`, { responseType: 'blob' })
+      .pipe(catchError((e: unknown) => throwError(() => toApiError(e))));
+  }
+
   /** Multipart upload with progress events (HttpEvent stream; the last one is the response). */
   upload<T>(path: string, form: FormData): Observable<HttpEvent<T>> {
     return this.http
