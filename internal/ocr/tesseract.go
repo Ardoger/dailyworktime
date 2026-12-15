@@ -26,7 +26,7 @@ const (
 
 // Confidence policy. Tesseract gives each word a confidence from 0 to 100;
 // under minWordConf the reading is doubtful, and so is a schedule cell that
-// does not look like PLAN 2.2 or whose glyph count differs from the ink.
+// does not look like PLAN 2.2.
 const (
 	minWordConf = 75
 	// doubtful is the confidence given to a doubtful reading; it is under
@@ -37,8 +37,12 @@ const (
 // cellChars are the characters of a schedule cell besides the status letters.
 const cellChars = "0123456789:-/"
 
+// tsvArgs ask for the TSV output (with word confidences) through variables:
+// the "tsv" config file is not in every tessdata folder.
+var tsvArgs = []string{"-c", "tessedit_create_tsv=1", "-c", "tessedit_create_txt=0"}
+
 // textArgs read names, zones, days and legend labels: one line of Spanish.
-var textArgs = []string{"--psm", "7", "--dpi", "300", "-l", "spa", "tsv"}
+var textArgs = append([]string{"--psm", "7", "--dpi", "300", "-l", "spa"}, tsvArgs...)
 
 // cellArgs read a schedule cell: one line restricted to digits, separators
 // and the letters of the configured status codes.
@@ -48,14 +52,17 @@ func cellArgs(statuses map[string]bool) []string {
 		for _, c := range code {
 			// Status codes are letters and digits (schedule.ValidStatusCode);
 			// only ASCII goes into the argument.
+			// Upper case only: with both cases Tesseract may double a
+			// letter ("Vv"); the rules engine ignores the case anyway.
 			if c < utf8.RuneSelf && (unicode.IsLetter(c) || unicode.IsDigit(c)) {
-				wl = append(wl, unicode.ToUpper(c), unicode.ToLower(c))
+				wl = append(wl, unicode.ToUpper(c))
 			}
 		}
 	}
 	slices.Sort(wl)
 	wl = slices.Compact(wl)
-	return []string{"--psm", "7", "--dpi", "300", "-l", "eng", "-c", "tessedit_char_whitelist=" + string(wl), "tsv"}
+	args := []string{"--psm", "7", "--dpi", "300", "-l", "eng", "-c", "tessedit_char_whitelist=" + string(wl)}
+	return append(args, tsvArgs...)
 }
 
 // run feeds one PNG to Tesseract on stdin and returns its TSV output. There
@@ -124,8 +131,10 @@ func parseTSV(out []byte) ([]word, error) {
 		return nil, fmt.Errorf("%w: output is not UTF-8", ErrFailed)
 	}
 	var words []word
+	header := false
 	for line := range strings.SplitSeq(string(out), "\n") {
 		f := strings.Split(strings.TrimRight(line, "\r"), "\t")
+		header = header || f[0] == "level"
 		if len(f) < 12 || f[0] != "5" {
 			continue
 		}
@@ -138,6 +147,10 @@ func parseTSV(out []byte) ([]word, error) {
 			continue
 		}
 		words = append(words, word{text: text, conf: conf})
+	}
+	// Plain text instead of TSV would otherwise read as nothing.
+	if !header && strings.TrimSpace(string(out)) != "" {
+		return nil, fmt.Errorf("%w: output is not TSV", ErrFailed)
 	}
 	return words, nil
 }

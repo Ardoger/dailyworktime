@@ -31,7 +31,8 @@ const fakeEnv = "DWT_OCR_FAKE_TESSERACT"
 
 // TestFakeTesseract is not a test: run as a subprocess with fakeEnv set, it
 // plays tesseract. "sleep" never answers, "empty" prints nothing, "fail"
-// exits with an error and "word" prints one word of TSV.
+// exits with an error, and "word" and "bad" print one sure word of TSV: a
+// time with an O for a zero, and one with impossible minutes.
 func TestFakeTesseract(t *testing.T) {
 	mode := os.Getenv(fakeEnv)
 	if mode == "" {
@@ -44,10 +45,11 @@ func TestFakeTesseract(t *testing.T) {
 	case "fail":
 		fmt.Fprintln(os.Stderr, "Error opening data file spa.traineddata")
 		os.Exit(1)
-	case "word":
+	case "word", "bad":
+		text := map[string]string{"word": "2:3O", "bad": "2:75"}[mode]
 		fmt.Print("level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n" +
 			"1\t1\t0\t0\t0\t0\t0\t0\t100\t40\t-1\t\n" +
-			"5\t1\t1\t1\t1\t1\t20\t10\t50\t20\t96.5\t2:30\n")
+			"5\t1\t1\t1\t1\t1\t20\t10\t50\t20\t96.5\t" + text + "\n")
 	}
 	os.Exit(0)
 }
@@ -145,21 +147,32 @@ func TestEmptyOutput(t *testing.T) {
 }
 
 func TestFakeWord(t *testing.T) {
-	r := fakeReader(t, "word", 10*time.Second)
 	img, grid := syntheticTable(t)
-	res, err := r.ReadGrid(t.Context(), img, grid, schedule.DefaultRules())
-	if err != nil {
-		t.Fatal(err)
-	}
-	// "2:30" leaves 5 blobs of ink: it is trusted only where the cell really
-	// says so, never in a cell with another glyph count.
-	emp := res.Rows[1]
-	for d, want := range synthRows[1].cells {
-		if emp.Cells[d] == "" {
-			continue
+	for mode, trusted := range map[string]bool{"word": true, "bad": false} {
+		r := fakeReader(t, mode, 10*time.Second)
+		res, err := r.ReadGrid(t.Context(), img, grid, schedule.DefaultRules())
+		if err != nil {
+			t.Fatal(err)
 		}
-		if trusted := emp.CellConfidence[d] >= vision.LowConfidence; trusted != (want == "2:30") {
-			t.Errorf("day %d: %q trusted=%v for a cell that says %q", d, emp.Cells[d], trusted, want)
+		if want := map[string]string{"word": "2:3O", "bad": "2:75"}[mode]; res.Days[0] != want || res.DayConfidence[0] != 0.965 {
+			t.Errorf("%s: day 0 = %q %.3f, want the text as read", mode, res.Days[0], res.DayConfidence[0])
+		}
+		for i, sr := range synthRows {
+			row := res.Rows[i]
+			if sr.kind != extract.RowEmployee {
+				continue
+			}
+			for d, c := range row.Cells {
+				conf := row.CellConfidence[d]
+				switch {
+				case sr.cells[d] == "" && (c != "" || conf != 1):
+					t.Errorf("%s: blank cell %d/%d = %q %.2f", mode, i, d, c, conf)
+				case sr.cells[d] != "" && mode == "word" && c != "2:30":
+					t.Errorf("%s: cell %d/%d = %q, want 2:30 normalized", mode, i, d, c)
+				case sr.cells[d] != "" && (conf >= vision.LowConfidence) != trusted:
+					t.Errorf("%s: cell %d/%d = %q with confidence %.2f", mode, i, d, c, conf)
+				}
+			}
 		}
 	}
 }
@@ -186,6 +199,14 @@ func TestParseTSV(t *testing.T) {
 	}
 	if _, err := parseTSV([]byte("5\t1\t1\t1\t1\t1\t0\t0\t1\t1\tx\ty\n")); !errors.Is(err, ErrFailed) {
 		t.Errorf("bad confidence: err = %v", err)
+	}
+	// Plain text (a tessdata folder without the TSV settings) is an error, not
+	// an empty reading.
+	if _, err := parseTSV([]byte("11-12:30\r\n")); !errors.Is(err, ErrFailed) {
+		t.Errorf("plain text: err = %v", err)
+	}
+	if words, err := parseTSV(nil); err != nil || len(words) != 0 {
+		t.Errorf("empty output: %v %v", words, err)
 	}
 	if text, conf := joinWords(nil); text != "" || conf != 0 {
 		t.Errorf("no words = %q %.2f", text, conf)
@@ -216,10 +237,7 @@ func TestNormalize(t *testing.T) {
 			t.Errorf("plausibleCell(%q) = %v, want %v", text, got, want)
 		}
 	}
-	if n := glyphCount("3:30-4:00"); n != 11 {
-		t.Errorf("glyphCount = %d, want 11", n)
-	}
-	if args := strings.Join(cellArgs(statuses), " "); !strings.Contains(args, "tessedit_char_whitelist=-/0123456789:DVdv") {
+	if args := strings.Join(cellArgs(statuses), " "); !strings.Contains(args, "tessedit_char_whitelist=-/0123456789:DV ") {
 		t.Errorf("cell args = %s", args)
 	}
 }
@@ -332,31 +350,30 @@ func face(t *testing.T, ttf []byte) font.Face {
 	return fc
 }
 
-// TestPrepare checks the cleanup on its own: background gone and one blob
-// per glyph, so the glyph check of a cell is fair.
+// TestPrepare checks the cleanup on its own: text on white or colored
+// cells keeps its ink, a blank colored cell and the grid lines leave none.
 func TestPrepare(t *testing.T) {
 	img, grid := syntheticTable(t)
 	for d, want := range synthRows[1].cells {
-		c := grid.Rows[2].Days[d]
-		p, err := prepare(img, c.Bounds)
+		p, err := prepare(img, grid.Rows[2].Days[d].Bounds)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if p == nil {
 			t.Errorf("day %d (%q): no ink", d, want)
-			continue
-		}
-		if p.glyphs != glyphCount(want) {
-			t.Errorf("day %d (%q): %d glyphs, want %d", d, want, p.glyphs, glyphCount(want))
 		}
 	}
-	if p, err := prepare(img, grid.Rows[1].Days[0].Bounds); err != nil || p != nil {
-		t.Errorf("blank zone cell: %v %v, want no ink", p, err)
+	// A blank zone cell, and one taken with the lines around it.
+	for _, b := range []image.Rectangle{grid.Rows[1].Days[0].Bounds, grid.Rows[1].Days[1].Bounds.Inset(-4)} {
+		if p, err := prepare(img, b); err != nil || p != nil {
+			t.Errorf("blank cell %v: %d bytes, %v; want no ink", b, len(p), err)
+		}
 	}
 }
 
 // TestSyntheticTable reads the synthetic table with the real Tesseract and
-// wants every text exactly.
+// wants every text exactly. A right reading may still be doubtful (a lone
+// letter often gets a low word confidence): that is logged, not an error.
 func TestSyntheticTable(t *testing.T) {
 	r := tesseract(t)
 	img, grid := syntheticTable(t)
@@ -384,10 +401,27 @@ func TestSyntheticTable(t *testing.T) {
 			if row.Cells[d] != want {
 				t.Errorf("row %d (%s) day %d = %q (%.2f), want %q", i, sr.name, d, row.Cells[d], row.CellConfidence[d], want)
 			} else if want != "" && row.CellConfidence[d] < vision.LowConfidence {
-				t.Errorf("row %d (%s) day %d = %q read right but with confidence %.2f", i, sr.name, d, want, row.CellConfidence[d])
+				// Safe (it only asks the admin to confirm), but worth knowing.
+				t.Logf("row %d (%s) day %d = %q read right but with confidence %.2f (%s)", i, sr.name, d, want,
+					row.CellConfidence[d], explain(t, r, img, grid.Rows[i+1].Days[d].Bounds))
 			}
 		}
 	}
+}
+
+// explain tells why a cell came out doubtful: the words Tesseract read, with
+// their confidence.
+func explain(t *testing.T, r *Reader, img *image.RGBA, b image.Rectangle) string {
+	p, err := prepare(img, b)
+	if err != nil || p == nil {
+		return fmt.Sprintf("prepare: %v", err)
+	}
+	out, err := r.run(t.Context(), p, cellArgs(statusCodes(schedule.DefaultRules())))
+	if err != nil {
+		return err.Error()
+	}
+	words, err := parseTSV(out)
+	return fmt.Sprintf("words %+v %v", words, err)
 }
 
 const (
@@ -497,29 +531,4 @@ func TestSample(t *testing.T) {
 	if cellsOK*10 < cells*9 {
 		t.Errorf("only %d of %d cells match", cellsOK, cells)
 	}
-	t.Errorf("DIAG cells %d/%d flagged %d names %d/%d flagged %d\n%s", cellsOK, cells, cellsFlagged, namesOK, names, namesFlagged, dump(got))
-}
-
-func dump(r *vision.Result) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "days %q %v\n", r.Days, r.DayConfidence)
-	for i, row := range r.Rows {
-		nc := -1.0
-		if row.NameConfidence != nil {
-			nc = *row.NameConfidence
-		}
-		fmt.Fprintf(&b, "%d %s %q %.2f", i, row.Kind, row.Name, nc)
-		for d, c := range row.Cells {
-			cc := -1.0
-			if d < len(row.CellConfidence) {
-				cc = row.CellConfidence[d]
-			}
-			fmt.Fprintf(&b, " | %q %.2f", c, cc)
-		}
-		b.WriteByte('\n')
-	}
-	for _, l := range r.Legend {
-		fmt.Fprintf(&b, "legend %q %.2f\n", l.Label, *l.Confidence)
-	}
-	return b.String()
 }

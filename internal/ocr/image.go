@@ -14,42 +14,59 @@ const (
 	// pad is the white margin around the text, in output pixels: Tesseract
 	// reads badly when glyphs touch the edge.
 	pad = 20
-	// inkThreshold splits ink from background after the cleanup (0 to 1).
-	inkThreshold = 0.5
+	// Thresholds on the ink map (0 background, 1 the darkest ink): under
+	// faintInk a pixel is background, from coreInk on it is the body of a
+	// glyph, which is what the glyph count uses.
+	faintInk = 0.2
+	coreInk  = 0.5
+	// minStretch is the darkest ink a cell needs to have its contrast
+	// stretched; fainter cells hold no text, only noise.
+	minStretch = 0.3
 )
-
-// prepared is a cropped cell ready for Tesseract.
-type prepared struct {
-	png []byte
-	// glyphs counts the separate ink blobs, a check of what Tesseract reads.
-	glyphs int
-}
 
 // prepare crops the inside of a cell and cleans it for Tesseract: the
 // background (the mutator's color, white or the header's gray) becomes
-// white and the text black, scaled up 3× (2× for tall cells), thresholded,
-// without remains of the grid lines and with a white margin. It returns nil
-// when no ink is left.
-func prepare(src *image.RGBA, cell image.Rectangle) (*prepared, error) {
+// white and the text black, with the contrast stretched, scaled up 3× (2×
+// for tall cells), thresholded (faint pixels to white; the antialiasing of
+// the glyphs is kept, small text reads better with it), without remains of
+// the grid lines and with a white margin, as a PNG. It returns nil when no
+// ink is left.
+func prepare(src *image.RGBA, cell image.Rectangle) ([]byte, error) {
 	inset := max(2, min(cell.Dx(), cell.Dy())/10)
 	in := cell.Inset(inset).Intersect(src.Bounds())
 	if in.Dx() < 2 || in.Dy() < 2 {
 		return nil, nil
 	}
 	ink := inkMap(src, in)
+	darkest := slices.Max(ink)
+	if darkest < minStretch {
+		return nil, nil
+	}
+	for i := range ink {
+		ink[i] /= darkest
+	}
 	scale := 3
 	if in.Dy() >= 40 {
 		scale = 2
 	}
 	w, h := in.Dx()*scale, in.Dy()*scale
-	bin := make([]bool, w*h)
+	up := make([]float64, w*h)
 	for y := range h {
 		for x := range w {
-			bin[y*w+x] = sample(ink, in.Dx(), in.Dy(), (float64(x)+0.5)/float64(scale)-0.5, (float64(y)+0.5)/float64(scale)-0.5) >= inkThreshold
+			up[y*w+x] = sample(ink, in.Dx(), in.Dy(), (float64(x)+0.5)/float64(scale)-0.5, (float64(y)+0.5)/float64(scale)-0.5)
 		}
 	}
-	glyphs := keepGlyphs(bin, w, h, scale*scale)
-	if glyphs == 0 {
+	// Blobs that touch the edge (remains of a grid line) and specks go away,
+	// halo included.
+	for _, b := range blobs(up, faintInk, w, h) {
+		if b.edge || len(b.pixels) < scale {
+			for _, p := range b.pixels {
+				up[p] = 0
+			}
+		}
+	}
+	// Text needs at least one glyph body, not only faint pixels.
+	if !slices.ContainsFunc(blobs(up, coreInk, w, h), func(b blob) bool { return len(b.pixels) >= scale }) {
 		return nil, nil
 	}
 
@@ -59,8 +76,8 @@ func prepare(src *image.RGBA, cell image.Rectangle) (*prepared, error) {
 	}
 	for y := range h {
 		for x := range w {
-			if bin[y*w+x] {
-				out.SetGray(x+pad, y+pad, color.Gray{})
+			if v := up[y*w+x]; v >= faintInk {
+				out.SetGray(x+pad, y+pad, color.Gray{Y: uint8(math.Round(255 * (1 - math.Min(v, 1))))})
 			}
 		}
 	}
@@ -69,7 +86,7 @@ func prepare(src *image.RGBA, cell image.Rectangle) (*prepared, error) {
 	if err := enc.Encode(&buf, out); err != nil {
 		return nil, fmt.Errorf("encode cell: %w", err)
 	}
-	return &prepared{png: buf.Bytes(), glyphs: glyphs}, nil
+	return buf.Bytes(), nil
 }
 
 // inkMap gives each pixel of r how far it is from the background color
@@ -124,47 +141,43 @@ func sample(ink []float64, w, h int, x, y float64) float64 {
 	return top*(1-fy) + bottom*fy
 }
 
-// keepGlyphs clears the ink blobs (4-connected) that touch the edge, the
-// remains of a grid line, or are smaller than minArea pixels, and returns
-// how many blobs are left.
-func keepGlyphs(bin []bool, w, h, minArea int) int {
-	seen := make([]bool, len(bin))
-	var stack, blob []int
-	count := 0
-	for start := range bin {
-		if !bin[start] || seen[start] {
+// blob is a 4-connected group of ink pixels (indexes into the map).
+type blob struct {
+	pixels []int
+	// edge is set when the blob touches the edge of the map.
+	edge bool
+}
+
+// blobs finds the 4-connected groups of pixels of ink at least threshold.
+func blobs(ink []float64, threshold float64, w, h int) []blob {
+	seen := make([]bool, len(ink))
+	var out []blob
+	var stack []int
+	for start, v := range ink {
+		if v < threshold || seen[start] {
 			continue
 		}
-		blob = blob[:0]
-		edge := false
+		var b blob
 		stack = append(stack[:0], start)
 		seen[start] = true
 		for len(stack) > 0 {
 			p := stack[len(stack)-1]
 			stack = stack[:len(stack)-1]
-			blob = append(blob, p)
+			b.pixels = append(b.pixels, p)
 			x, y := p%w, p/w
-			if x == 0 || y == 0 || x == w-1 || y == h-1 {
-				edge = true
-			}
+			b.edge = b.edge || x == 0 || y == 0 || x == w-1 || y == h-1
 			for _, q := range [4]int{p - 1, p + 1, p - w, p + w} {
 				switch {
-				case q == p-1 && x == 0, q == p+1 && x == w-1, q < 0, q >= len(bin):
+				case q == p-1 && x == 0, q == p+1 && x == w-1, q < 0, q >= len(ink):
 					continue
 				}
-				if bin[q] && !seen[q] {
+				if ink[q] >= threshold && !seen[q] {
 					seen[q] = true
 					stack = append(stack, q)
 				}
 			}
 		}
-		if edge || len(blob) < minArea {
-			for _, p := range blob {
-				bin[p] = false
-			}
-			continue
-		}
-		count++
+		out = append(out, b)
 	}
-	return count
+	return out
 }

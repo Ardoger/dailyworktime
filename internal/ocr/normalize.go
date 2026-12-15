@@ -64,19 +64,3 @@ func plausibleCell(text string, statuses map[string]bool) bool {
 	}
 	return true
 }
-
-// glyphCount is how many separate ink blobs text should leave in a cell:
-// one per character, two for a colon (and for i or j).
-func glyphCount(text string) int {
-	n := 0
-	for _, r := range text {
-		switch {
-		case unicode.IsSpace(r):
-		case r == ':' || r == 'i' || r == 'j':
-			n += 2
-		default:
-			n++
-		}
-	}
-	return n
-}

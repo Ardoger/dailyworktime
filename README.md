@@ -127,9 +127,10 @@ cambio queda en `audit_log`.
 - Celdas de horario: una línea (`--psm 7`) con lista blanca de dígitos, `:`, `-`, `/` y las letras de los status
   activos (p. ej. `D`, `V`). Nombres, zonas, días y leyenda: una línea en español (`-l spa`). Solo se normaliza la forma
   (`O` → `0` en horas, espacios, guiones raros); la interpretación sigue siendo del motor de reglas.
-- Confianza: con la salida TSV de Tesseract (confianza por palabra), una celda que no parece de PLAN 2.2 o cuyo número
-  de trazos no cuadra con lo leído sale con **confianza baja** y aviso en la revisión. Los nombres dudosos también llevan
-  aviso; luego se buscan en el catálogo como siempre.
+- Confianza: con la salida TSV de Tesseract (confianza por palabra; menos de 75 es dudosa) y, en las celdas de horario,
+  si lo leído no tiene la forma de PLAN 2.2 (status configurado, hora o rango con horas de 1 a 12), la celda sale con
+  **confianza baja** y aviso en la revisión. Los nombres dudosos también llevan aviso; luego se buscan en el catálogo
+  como siempre.
 - Sin Tesseract el servidor arranca igual: cada subida llega a la revisión con el aviso «El lector de texto (OCR) no
   está disponible…» y el texto se captura a mano.
 

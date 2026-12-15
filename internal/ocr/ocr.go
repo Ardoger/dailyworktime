@@ -212,7 +212,7 @@ func (r *Reader) read(ctx context.Context, src *image.RGBA, t task, args []strin
 		*t.text, *t.conf = "", 0
 		return nil
 	}
-	out, err := r.run(ctx, p.png, args)
+	out, err := r.run(ctx, p, args)
 	if err != nil {
 		return err
 	}
@@ -223,7 +223,7 @@ func (r *Reader) read(ctx context.Context, src *image.RGBA, t task, args []strin
 	text, conf := joinWords(words)
 	if t.cell {
 		text = normalizeCell(text)
-		if !plausibleCell(text, statuses) || glyphCount(text) != p.glyphs {
+		if !plausibleCell(text, statuses) {
 			conf = min(conf, doubtful)
 		}
 	} else {
