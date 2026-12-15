@@ -116,7 +116,7 @@ func (e *deliveryEnv) link(emp store.Employee, user, chat int64) {
 	e.t.Helper()
 	now := e.clock.Now()
 	l, err := e.st.RequestTelegramLink(context.Background(), store.TelegramLink{
-		EmployeeID: emp.ID, TelegramUserID: user, ChatID: chat, RequestedAt: now, ExpiresAt: now.Add(7*24*time.Hour),
+		EmployeeID: emp.ID, TelegramUserID: user, ChatID: chat, RequestedAt: now, ExpiresAt: now.Add(7 * 24 * time.Hour),
 	})
 	if err != nil {
 		e.t.Fatal(err)
@@ -258,7 +258,9 @@ func TestLinksAPI(t *testing.T) {
 	}
 	pending := request(env.german, 501, now, now.Add(time.Hour))
 	other := request(env.andrea, 502, now, now.Add(time.Hour))
-	path := func(id int64, action string) string { return "/api/admin/links/" + strconv.FormatInt(id, 10) + "/" + action }
+	path := func(id int64, action string) string {
+		return "/api/admin/links/" + strconv.FormatInt(id, 10) + "/" + action
+	}
 
 	// Without a session 401; with an employee's session 403.
 	employee, _, err := env.svc.CreateSession(ctx, store.SubjectEmployee, env.german.ID)
