@@ -29,6 +29,8 @@ type meResponse struct {
 	Role  string `json:"role"`
 	ID    int64  `json:"id"`
 	Email string `json:"email,omitempty"`
+	// Name is the display name of an employee.
+	Name string `json:"name,omitempty"`
 }
 
 // login answers the same 401 for an unknown email and a wrong password; the
@@ -99,8 +101,20 @@ func (a *authAPI) me(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, msgUnauthorized)
 		return
 	}
-	if sess.Subject != store.SubjectAdmin {
-		writeJSON(w, http.StatusOK, meResponse{Role: sess.Subject, ID: sess.SubjectID})
+	if sess.Subject == store.SubjectEmployee {
+		e, err := a.svc.ActiveEmployee(r.Context(), sess.SubjectID)
+		if errors.Is(err, auth.ErrEmployeeInactive) {
+			// The employee was deleted or deactivated: the session is worthless.
+			_ = a.svc.Revoke(r.Context(), sess.ID)
+			a.clearCookies(w)
+			writeError(w, http.StatusUnauthorized, msgUnauthorized)
+			return
+		}
+		if err != nil {
+			writeInternalError(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, meResponse{Role: store.SubjectEmployee, ID: e.ID, Name: e.DisplayName})
 		return
 	}
 	admin, err := a.svc.Admin(r.Context(), sess.SubjectID)

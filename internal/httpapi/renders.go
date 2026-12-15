@@ -68,6 +68,12 @@ func (a *rendersAPI) png(w http.ResponseWriter, r *http.Request) {
 		notFound(w, r)
 		return
 	}
+	a.servePNG(w, r, week, id)
+}
+
+// servePNG sends the PNG of one person of a published week; the caller has
+// already decided the requester may see it.
+func (a *rendersAPI) servePNG(w http.ResponseWriter, r *http.Request, week time.Time, id int64) {
 	ctx := r.Context()
 	p, err := a.svc.Person(ctx, week, id)
 	if err != nil {

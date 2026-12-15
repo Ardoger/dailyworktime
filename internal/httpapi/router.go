@@ -172,7 +172,16 @@ func NewRouter(d Deps) http.Handler {
 				}).routes(r)
 			}
 		})
-		group(api, "/me", RoleEmployee, nil)
+		group(api, "/me", RoleEmployee, func(r chi.Router) {
+			if d.Config == nil || d.Auth == nil {
+				return
+			}
+			me := &meAPI{st: d.Config, auth: d.Auth, now: now}
+			if d.Renders != nil {
+				me.renders = &rendersAPI{svc: d.Renders, logger: d.Logger}
+			}
+			me.routes(r)
+		})
 	})
 	return r
 }
