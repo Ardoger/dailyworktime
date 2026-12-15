@@ -104,6 +104,24 @@ type fakeReader struct {
 
 func (f fakeReader) Read(context.Context, []byte) (*vision.Result, error) { return f.res, f.err }
 
+// fakeGridReader plays the OCR reader: it reads on the grid it is given.
+type fakeGridReader struct {
+	res   *vision.Result
+	err   error
+	grid  *extract.Grid
+	calls int
+}
+
+func (f *fakeGridReader) Read(context.Context, []byte) (*vision.Result, error) {
+	return nil, errors.New("Read called instead of ReadGrid")
+}
+
+func (f *fakeGridReader) ReadGrid(_ context.Context, _ image.Image, g *extract.Grid, _ schedule.Rules) (*vision.Result, error) {
+	f.calls++
+	f.grid = g
+	return f.res, f.err
+}
+
 func tinyPNG(t *testing.T) []byte {
 	t.Helper()
 	img := image.NewRGBA(image.Rect(0, 0, 2, 2))
@@ -191,6 +209,42 @@ func TestExtractWorker(t *testing.T) {
 		}
 		if f.completed == nil || len(f.completed.Rows) != 2 || len(f.completed.Warnings) != 1 {
 			t.Errorf("stored %+v", f.completed)
+		}
+	})
+
+	t.Run("a grid reader reads on the grid; unavailable leaves a clear warning", func(t *testing.T) {
+		grid := &extract.Grid{Columns: make([]int, extract.Days+2), Rows: []extract.Row{
+			{Kind: extract.RowHeader}, {Kind: extract.RowZone}, {Kind: extract.RowEmployee},
+		}}
+		res := &vision.Result{Days: recorded(t).Days, Rows: []vision.Row{
+			{Kind: vision.KindZone, Name: "Zona 2", Cells: make([]string, 7)},
+			{Kind: vision.KindEmployee, Name: "German", Cells: []string{"D", "D", "D", "D", "D", "D", "D"}},
+		}}
+		f := &fakeUploads{}
+		gr := &fakeGridReader{res: res}
+		w := newWorker(t, f, fakeExtractor{grid: grid}, gr)
+		if err := w.Work(ctx, extractJob(1)); err != nil {
+			t.Fatal(err)
+		}
+		if gr.grid != grid || f.completed == nil || f.completed.Rows[1].RawName != "German" || len(f.completed.Warnings) != 0 {
+			t.Errorf("grid passed %v, stored %+v", gr.grid == grid, f.completed)
+		}
+
+		f = &fakeUploads{}
+		w = newWorker(t, f, fakeExtractor{grid: grid}, &fakeGridReader{err: vision.ErrUnavailable})
+		if err := w.Work(ctx, extractJob(1)); err != nil {
+			t.Fatal(err)
+		}
+		if f.completed == nil || !slices.Contains(f.completed.Warnings, msgReaderUnavailable) {
+			t.Errorf("stored %+v, want the OCR warning", f.completed)
+		}
+
+		// Without a grid the OCR has nothing to crop: nothing readable.
+		f = &fakeUploads{}
+		gr = &fakeGridReader{res: res}
+		w = newWorker(t, f, noTable, gr)
+		if err := w.Work(ctx, extractJob(1)); err == nil || gr.calls != 0 {
+			t.Errorf("Work = %v after %d reads, want a failure without reading", err, gr.calls)
 		}
 	})
 

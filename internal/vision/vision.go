@@ -48,16 +48,21 @@ var (
 
 	// ErrImage means the image cannot be sent (type or size).
 	ErrImage = errors.New("vision: unsupported image")
+
+	// ErrUnavailable means the text reader cannot run on this server (for
+	// the OCR reader: Tesseract is missing or fails).
+	ErrUnavailable = errors.New("vision: text reader unavailable")
 )
 
 // NeedsReview reports whether err means a person has to look at the upload
 // instead of retrying the call.
 func NeedsReview(err error) bool {
-	return errors.Is(err, ErrRefused) || errors.Is(err, ErrInvalidOutput) || errors.Is(err, ErrImage)
+	return errors.Is(err, ErrRefused) || errors.Is(err, ErrInvalidOutput) || errors.Is(err, ErrImage) ||
+		errors.Is(err, ErrUnavailable)
 }
 
-// Reader transcribes a schedule image. Client implements it; tests inject a
-// fake.
+// Reader transcribes a schedule image. Client (Claude) and ocr.Reader
+// implement it; tests inject a fake.
 type Reader interface {
 	Read(ctx context.Context, img []byte) (*Result, error)
 }
@@ -70,6 +75,9 @@ type Result struct {
 	Rows []Row `json:"rows"`
 	// Legend lists the color legend labels, top to bottom.
 	Legend []LegendItem `json:"legend"`
+	// DayConfidence holds how sure a reader that measures it (OCR) is of
+	// each day header, from 0 to 1; nil when not measured (Claude).
+	DayConfidence []float64 `json:"-"`
 }
 
 // Row is one table row: a zone header, an employee or a blank row.
@@ -77,12 +85,23 @@ type Row struct {
 	Kind  string   `json:"kind"`
 	Name  string   `json:"name"`
 	Cells []string `json:"cells"`
+	// NameConfidence and CellConfidence (one per cell) say how sure a reader
+	// that measures it (OCR) is of the text, from 0 to 1; nil when not
+	// measured (Claude). Under LowConfidence the review flags it.
+	NameConfidence *float64  `json:"-"`
+	CellConfidence []float64 `json:"-"`
 }
 
 // LegendItem is one label of the color legend.
 type LegendItem struct {
 	Label string `json:"label"`
+	// Confidence is as in Row; nil when not measured.
+	Confidence *float64 `json:"-"`
 }
+
+// LowConfidence is the text confidence under which what a reader read is
+// doubtful and the review flags it.
+const LowConfidence = 0.5
 
 // decode parses the model output strictly and validates it.
 func decode(data []byte) (*Result, error) {

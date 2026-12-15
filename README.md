@@ -115,8 +115,28 @@ cambio queda en `audit_log`.
 - `serve` arranca los workers de River y, al apagarse, les da el tiempo restante del apagado ordenado; los que no
   terminan se reintentan en el siguiente arranque. River UI no se incluye.
 
-## Lectura con Claude (visión)
+## Lectura del texto con OCR local (por defecto)
 
+- `TEXT_READER=ocr` (valor por defecto) lee el texto sin IA ni red con `internal/ocr`: usa la cuadrícula de
+  `internal/extract` para recortar cada celda, nombre, encabezado de día y etiqueta de la leyenda; quita el color de
+  fondo (el del mutador), umbraliza, amplía 2–3× con margen blanco y llama a **Tesseract** como subproceso.
+- Requisitos: el binario `tesseract` con los datos `spa` (Debian/Ubuntu: `apt install tesseract-ocr tesseract-ocr-spa`;
+  Windows: el instalador de Tesseract y `spa.traineddata`). `TESSERACT_PATH` indica el binario; vacío lo busca en el
+  `PATH`.
+- Seguridad: sin shell, con argumentos fijos, la imagen por stdin, un límite de 20 s por recorte y salida acotada.
+- Celdas de horario: una línea (`--psm 7`) con lista blanca de dígitos, `:`, `-`, `/` y las letras de los status
+  activos (p. ej. `D`, `V`). Nombres, zonas, días y leyenda: una línea en español (`-l spa`). Solo se normaliza la forma
+  (`O` → `0` en horas, espacios, guiones raros); la interpretación sigue siendo del motor de reglas.
+- Confianza: con la salida TSV de Tesseract (confianza por palabra; menos de 75 es dudosa) y, en las celdas de horario,
+  si lo leído no tiene la forma de PLAN 2.2 (status configurado, hora o rango con horas de 1 a 12), la celda sale con
+  **confianza baja** y aviso en la revisión. Los nombres dudosos también llevan aviso; luego se buscan en el catálogo
+  como siempre.
+- Sin Tesseract el servidor arranca igual: cada subida llega a la revisión con el aviso «El lector de texto (OCR) no
+  está disponible…» y el texto se captura a mano.
+
+## Lectura con Claude (visión, opcional)
+
+- Solo con `TEXT_READER=claude` y `ANTHROPIC_API_KEY`; con `claude` y sin clave se usa el OCR local.
 - `internal/vision` envía a la API de Claude (Anthropic) **solo la imagen del horario** (completa, en base64) y un
   prompt fijo que pide transcribir la tabla sin interpretar ni inventar. No se envían cuentas, correos, teléfonos ni
   otros datos de la base; los nombres que aparecen son los que ya están escritos en la imagen.
@@ -166,6 +186,12 @@ está en git) solo corre con `DWT_VISION_LIVE=1` y `ANTHROPIC_API_KEY`, y compar
 ```sh
 DWT_VISION_LIVE=1 ANTHROPIC_API_KEY=... go test ./internal/vision -run TestReadLive
 ```
+
+Las pruebas de `internal/ocr` que llaman a Tesseract se saltan si no está instalado: una tabla sintética dibujada con
+las fuentes Go y, si existe `testdata/horario_ejemplo.png`, la imagen real comparada con
+`testdata/vision/horario_ejemplo.json` (lo que difiera debe salir con confianza baja). Las del subproceso (timeout,
+binario inexistente, salida vacía) usan un Tesseract falso y corren siempre. El CI instala `tesseract-ocr` y
+`tesseract-ocr-spa`.
 
 En Windows, `scripts/verify.ps1` corre la suite completa del proyecto.
 

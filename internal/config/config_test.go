@@ -22,8 +22,13 @@ func TestDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.HTTPAddr != config.DefaultHTTPAddr || c.ClaudeModel != config.DefaultClaudeModel ||
-		c.SMTPPort != config.DefaultSMTPPort || c.StorageDir != config.DefaultStorageDir {
+		c.SMTPPort != config.DefaultSMTPPort || c.StorageDir != config.DefaultStorageDir ||
+		c.TextReader != config.TextReaderOCR || c.TesseractPath != "" {
 		t.Errorf("defaults = %+v", c)
+	}
+	c, err = config.FromLookup(lookup(map[string]string{"TEXT_READER": " Claude ", "TESSERACT_PATH": "/usr/bin/tesseract"}))
+	if err != nil || c.TextReader != config.TextReaderClaude || c.TesseractPath != "/usr/bin/tesseract" {
+		t.Errorf("TEXT_READER=claude: %+v, %v", c, err)
 	}
 }
 
@@ -69,6 +74,7 @@ func TestInvalidValues(t *testing.T) {
 		"userinfo":   {"PUBLIC_URL": "https://u:p@example.org"},
 		"proxy":      {"TRUSTED_PROXY": "caddy"},
 		"proxy cidr": {"TRUSTED_PROXY": "10.0.0.0/40"},
+		"reader":     {"TEXT_READER": "gpt"},
 	} {
 		if _, err := config.FromLookup(lookup(env)); err == nil {
 			t.Errorf("%s: %v accepted", name, env)

@@ -270,6 +270,39 @@ func TestMergeWithoutGridOrText(t *testing.T) {
 	}
 }
 
+func TestMergeFlagsDoubtfulText(t *testing.T) {
+	read := recorded(t)
+	sure, doubt := 0.95, 0.3
+	for i := range read.Rows {
+		read.Rows[i].NameConfidence = &sure
+		read.Rows[i].CellConfidence = []float64{sure, sure, sure, sure, sure, sure, sure}
+	}
+	read.Rows[6].NameConfidence = &doubt   // German
+	read.Rows[6].CellConfidence[1] = doubt // Tuesday, on a sure color
+	read.Rows[6].CellConfidence[2] = doubt // Wednesday
+	grid := synthGrid(read)
+	grid.Rows[7].Days[2].Confidence = 0.1 // Wednesday's color is even less sure
+
+	res := review.Merge(grid, read, review.Catalog{}, schedule.DefaultRules())
+	german := findRow(t, res.Rows, "Zona 2", "German")
+	has := func(ws []string, want string) bool {
+		return slices.ContainsFunc(ws, func(w string) bool { return strings.Contains(w, want) })
+	}
+	if !has(german.Warnings, "Nombre dudoso") {
+		t.Errorf("German warnings = %q", german.Warnings)
+	}
+	tue, wed, mon := german.Cells[1], german.Cells[2], german.Cells[0]
+	if !has(tue.Warnings, "Texto dudoso") || tue.Confidence == nil || *tue.Confidence != doubt {
+		t.Errorf("Tuesday = %v %q, want the text's low confidence", tue.Confidence, tue.Warnings)
+	}
+	if !has(wed.Warnings, "Texto dudoso") || !has(wed.Warnings, "Color dudoso") || wed.Confidence == nil || *wed.Confidence != 0.1 {
+		t.Errorf("Wednesday = %v %q, want the lower confidence and both warnings", wed.Confidence, wed.Warnings)
+	}
+	if len(mon.Warnings) != 0 || mon.Confidence == nil || *mon.Confidence != grid.Rows[7].Days[0].Confidence {
+		t.Errorf("Monday = %v %q, want the color's confidence and no warning", mon.Confidence, mon.Warnings)
+	}
+}
+
 func TestMergeFlagsColumnsAndColors(t *testing.T) {
 	read := recorded(t)
 	grid := synthGrid(read)
