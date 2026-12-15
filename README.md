@@ -266,8 +266,8 @@ En Windows, `scripts/verify.ps1` corre la suite completa del proyecto.
   amd64 comprueba usuario, Tesseract `spa`, Chromium y que no haya shell ni `apt`/`dpkg`; con un PostgreSQL 17
   temporal corre `migrate up` y `serve` desde la imagen, exige `/api/health` 200 y `healthcheck` en 0, pide las rutas
   sensibles de SEGURIDAD 18 (`/.env`, `/.git/config`, `/main.js.map`…: 404 o la SPA, nunca el archivo) y, al detener
-  la base, exige que `healthcheck` falle. Después corre `trivy image` (versión fijada, descarga verificada
-  con su archivo de sumas) con severidad `HIGH,CRITICAL`, `--ignore-unfixed` y escaneo de secretos: falla si hay
+  la base, exige que `healthcheck` falle. Después corre `trivy image` (la última versión publicada, o
+  `TRIVY_VERSION` si se fija en el workflow; la descarga se verifica con su archivo de sumas) con severidad `HIGH,CRITICAL`, `--ignore-unfixed` y escaneo de secretos: falla si hay
   vulnerabilidades con corrección o algún secreto.
 
 La ejecución semanal (lunes 06:00 UTC) repite `govulncheck`, `npm audit` y `trivy` aunque no haya cambios.

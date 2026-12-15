@@ -99,8 +99,9 @@ jobs:
     timeout-minutes: 60
     env:
       IMAGE: dailyworktime:ci
-      # Pinned scanner release; the download is checked against its checksums file.
-      TRIVY_VERSION: 0.65.0
+      # Scanner release ("" = the latest published one, resolved through the
+      # GitHub API); the download is always checked against its checksums file.
+      TRIVY_VERSION: ""
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
@@ -191,14 +192,27 @@ jobs:
           done
           [ "$failed" = yes ] || { echo "healthcheck still passes without a database"; dump_logs; exit 1; }
       - name: Install Trivy
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          base="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}"
+          repo=aquasecurity/trivy
+          if [ -n "$TRIVY_VERSION" ]; then
+            tag="v${TRIVY_VERSION#v}"
+          else
+            tag=$(gh api "repos/$repo/releases/latest" --jq .tag_name)
+          fi
+          version=${tag#v}
+          echo "Trivy $tag"
+          tarball="trivy_${version}_Linux-64bit.tar.gz"
+          sums="trivy_${version}_checksums.txt"
           cd "$RUNNER_TEMP"
-          curl -sSfLO "$base/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
-          curl -sSfLO "$base/trivy_${TRIVY_VERSION}_checksums.txt"
-          grep " trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz\$" "trivy_${TRIVY_VERSION}_checksums.txt" | sha256sum -c -
-          tar -xzf "trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" trivy
+          if ! gh release download "$tag" -R "$repo" -p "$tarball" -p "$sums"; then
+            echo "Assets of $tag:"; gh release view "$tag" -R "$repo" --json assets --jq '.assets[].name'
+            exit 1
+          fi
+          grep " ${tarball}\$" "$sums" | sha256sum -c -
+          tar -xzf "$tarball" trivy
           ./trivy --version
       # Fails on HIGH or CRITICAL vulnerabilities that have a fix, and on any
       # secret found in the image.
