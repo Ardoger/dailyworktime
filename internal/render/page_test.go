@@ -206,7 +206,7 @@ func TestFileName(t *testing.T) {
 		{"Zona 2", "German", "zona-2-german"},
 		{"Zona 2", "Ángel Orozco", "zona-2-angel-orozco"},
 		{"Optica", "Emmanuel. O", "optica-emmanuel-o"},
-		{"Zona 1", "../../etc/passwd", "zona-1-etc-passwd"},
+		{"Zona 1", "../../etc/hosts", "zona-1-etc-hosts"},
 		{"Zona 1", `a\b/c:d*e?"f<g>|h`, "zona-1-a-b-c-d-e-f-g-h"},
 		{"", "<img src=x>", "img-src-x"},
 		{"", "", "colaborador"},
