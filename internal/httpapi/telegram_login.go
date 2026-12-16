@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Ardoger/dailyworktime/internal/auth"
@@ -44,18 +45,34 @@ type TelegramLogin struct {
 
 func (t TelegramLogin) enabled() bool { return t.BotToken != "" && t.Links != nil }
 
-// telegramConfigResponse tells /entrar which bot the widget signs in with;
-// an empty name hides the button.
+// telegramConfigResponse tells /entrar which bot to sign in with; an empty
+// name hides the button. BotID is what Telegram.Login.auth asks for: the
+// public numeric id of the bot, the part of the token before the colon
+// (the rest of the token never leaves the server).
 type telegramConfigResponse struct {
 	BotUsername string `json:"botUsername"`
+	BotID       int64  `json:"botId,omitempty"`
+}
+
+// botID is the numeric id that starts a BotFather token, or 0.
+func botID(botToken string) int64 {
+	head, _, ok := strings.Cut(botToken, ":")
+	if !ok {
+		return 0
+	}
+	id, err := strconv.ParseInt(head, 10, 64)
+	if err != nil || id <= 0 {
+		return 0
+	}
+	return id
 }
 
 func (a *authAPI) telegramConfig(w http.ResponseWriter, _ *http.Request) {
-	name := ""
-	if a.telegram.enabled() {
-		name = a.telegram.BotUsername
+	var cfg telegramConfigResponse
+	if id := botID(a.telegram.BotToken); a.telegram.enabled() && id > 0 {
+		cfg = telegramConfigResponse{BotUsername: a.telegram.BotUsername, BotID: id}
 	}
-	writeJSON(w, http.StatusOK, telegramConfigResponse{BotUsername: name})
+	writeJSON(w, http.StatusOK, cfg)
 }
 
 // telegramLogin signs an employee in with a Telegram Login Widget answer:

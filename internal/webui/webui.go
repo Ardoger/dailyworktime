@@ -7,7 +7,9 @@ package webui
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"embed"
+	"encoding/base64"
 	"io"
 	"io/fs"
 	"mime"
@@ -41,13 +43,7 @@ func init() {
 	}
 }
 
-const (
-	indexFile = "index.html"
-
-	// NonceMarker is the placeholder web/src/index.html carries in the
-	// ngCspNonce attribute of app-root; it is replaced on each request.
-	NonceMarker = "__CSP_NONCE__"
-)
+const indexFile = "index.html"
 
 // missingUI is the page served when dist/browser has no index.html.
 const missingUI = `<!doctype html>
@@ -64,25 +60,40 @@ var hashedName = regexp.MustCompile(`-[A-Z0-9]{8}\.[A-Za-z0-9]+$`)
 // scriptStyleTag finds the opening tags that run or apply inline content.
 var scriptStyleTag = regexp.MustCompile(`<(script|style)\b([^>]*)>`)
 
+// appRootTag finds the opening tag of the Angular root, where ngCspNonce
+// tells Angular the nonce of the styles it adds at run time.
+var appRootTag = regexp.MustCompile(`(?i)<app-root\b([^>]*)>`)
+
+// inlineScript finds a script element with its content.
+var inlineScript = regexp.MustCompile(`(?is)<script\b([^>]*)>(.*?)</script>`)
+
 // NonceFunc returns the CSP nonce of the request.
 type NonceFunc func(*http.Request) string
 
+// ShellPolicy returns the Content-Security-Policy of the static
+// /index.html, given the 'sha256-…' sources of its inline scripts.
+type ShellPolicy func(scriptHashes []string) string
+
 // Handler serves the embedded build.
-func Handler(nonce NonceFunc) http.Handler {
+func Handler(nonce NonceFunc, shell ShellPolicy) http.Handler {
 	dist, err := fs.Sub(embedded, "dist/browser")
 	if err != nil {
 		panic(err) // a valid literal path: cannot happen
 	}
-	return New(dist, nonce)
+	return New(dist, nonce, shell)
 }
 
 // New serves a single-page app from fsys: existing files as they are, paths
 // without an extension fall back to index.html (Angular routes) and missing
 // files with an extension are 404. Directories are never listed, and dotfiles
 // and source maps are never served.
-func New(fsys fs.FS, nonce NonceFunc) http.Handler {
+func New(fsys fs.FS, nonce NonceFunc, shell ShellPolicy) http.Handler {
 	index, err := fs.ReadFile(fsys, indexFile)
-	return &spa{fsys: fsys, index: index, built: err == nil, nonce: nonce}
+	s := &spa{fsys: fsys, index: index, built: err == nil, nonce: nonce}
+	if shell != nil {
+		s.shellCSP = shell(InlineScriptHashes(index))
+	}
+	return s
 }
 
 type spa struct {
@@ -90,6 +101,23 @@ type spa struct {
 	index []byte
 	built bool
 	nonce NonceFunc
+	// shellCSP is the policy of /index.html, computed once from its
+	// content; empty keeps the policy of the request.
+	shellCSP string
+}
+
+// InlineScriptHashes returns the CSP 'sha256-…' source of every inline
+// script of page, in order.
+func InlineScriptHashes(page []byte) []string {
+	var out []string
+	for _, m := range inlineScript.FindAllSubmatch(page, -1) {
+		if bytes.Contains(bytes.ToLower(m[1]), []byte("src=")) {
+			continue
+		}
+		sum := sha256.Sum256(m[2])
+		out = append(out, "'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'")
+	}
+	return out
 }
 
 func (s *spa) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -172,19 +200,18 @@ func (s *spa) serveIndex(w http.ResponseWriter, r *http.Request) {
 
 // serveShellIndex answers an explicit /index.html, the URL the service worker
 // precaches. The worker checks each file against the hash in ngsw.json, which
-// was computed on the file as built, so this copy is the file byte for byte:
-// the marker stays in the body. The worker keeps the response with its
-// headers, so the CSP names the marker as the nonce and the cached copy is
-// self-consistent offline. The page the browser loads (/ or any route) always
-// gets a fresh random nonce; ngsw-config.json sets navigationRequestStrategy
-// "freshness" so the worker prefers it and uses this copy only without network.
+// was computed on the file as built, so this copy is the file byte for byte,
+// without any nonce. The worker keeps the response with its headers, so its
+// CSP uses no nonce either: the inline scripts are allowed by hash (see
+// ShellPolicy) and every offline load is self-consistent without a nonce that
+// would be the same each time. The page the browser loads (/ or any route)
+// always gets a fresh random nonce; ngsw-config.json sets
+// navigationRequestStrategy "freshness" so the worker prefers it and uses
+// this copy only without network.
 func (s *spa) serveShellIndex(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
-	if s.nonce != nil {
-		if n := s.nonce(r); n != "" {
-			csp := strings.ReplaceAll(h.Get("Content-Security-Policy"), "'nonce-"+n+"'", "'nonce-"+NonceMarker+"'")
-			h.Set("Content-Security-Policy", csp)
-		}
+	if s.shellCSP != "" {
+		h.Set("Content-Security-Policy", s.shellCSP)
 	}
 	h.Set("Cache-Control", "no-cache")
 	h.Set("Content-Type", "text/html; charset=utf-8")
@@ -194,10 +221,19 @@ func (s *spa) serveShellIndex(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(s.index)
 }
 
-// injectNonce fills the marker and adds the nonce to every script and style
-// tag that does not carry one.
+// injectNonce gives app-root the ngCspNonce attribute and adds the nonce to
+// every script and style tag that does not carry one.
 func injectNonce(index []byte, nonce string) []byte {
-	out := bytes.ReplaceAll(index, []byte(NonceMarker), []byte(nonce))
+	if nonce == "" {
+		return index
+	}
+	out := appRootTag.ReplaceAllFunc(index, func(tag []byte) []byte {
+		if bytes.Contains(bytes.ToLower(tag), []byte("ngcspnonce")) {
+			return tag
+		}
+		m := appRootTag.FindSubmatch(tag)
+		return []byte(`<app-root ngCspNonce="` + nonce + `"` + string(m[1]) + ">")
+	})
 	return scriptStyleTag.ReplaceAllFunc(out, func(tag []byte) []byte {
 		if bytes.Contains(tag, []byte("nonce=")) {
 			return tag

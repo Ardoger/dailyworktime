@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime/debug"
+	"slices"
 	"strings"
 )
 
@@ -17,19 +18,44 @@ const (
 	sessionKey
 )
 
-// Exact origins of the Telegram Login Widget of /entrar: its script and the
-// iframe with the button. They are the only third parties the CSP allows.
+// Exact origins of the Telegram sign-in of /entrar: the telegram-widget.js
+// script, whose Telegram.Login.auth opens the oauth.telegram.org popup and,
+// if the popup closes without answering, asks that origin for the result.
+// They are the only third parties the CSP allows. There is no iframe: the
+// page draws its own button, so data-onauth (which the script would turn
+// into code with new Function) is never used and no unsafe-eval is needed.
 const (
 	telegramWidgetScriptOrigin = "https://telegram.org"
-	telegramWidgetFrameOrigin  = "https://oauth.telegram.org"
+	telegramOAuthOrigin        = "https://oauth.telegram.org"
 )
 
-// cspTemplate is the Content-Security-Policy; %N is replaced by the nonce of
-// each request.
-const cspTemplate = "default-src 'self'; script-src 'self' 'nonce-%N' " + telegramWidgetScriptOrigin + "; " +
-	"style-src 'self' 'nonce-%N'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; " +
-	"frame-src " + telegramWidgetFrameOrigin + "; frame-ancestors 'none'; " +
-	"worker-src 'self'; manifest-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'"
+// contentSecurityPolicy is the policy with the given extra sources of
+// script-src and style-src: a fresh nonce on each request, or the hashes of
+// the static shell.
+func contentSecurityPolicy(script, style []string) string {
+	src := func(extra []string, more ...string) string {
+		return strings.Join(slices.Concat([]string{"'self'"}, extra, more), " ")
+	}
+	return "default-src 'self'; script-src " + src(script, telegramWidgetScriptOrigin) + "; " +
+		"style-src " + src(style) + "; img-src 'self' data: blob:; connect-src 'self' " + telegramOAuthOrigin + "; " +
+		"font-src 'self'; frame-src 'none'; frame-ancestors 'none'; " +
+		"worker-src 'self'; manifest-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'"
+}
+
+// nonceCSP is the policy of a response with nonce.
+func nonceCSP(nonce string) string {
+	n := []string{"'nonce-" + nonce + "'"}
+	return contentSecurityPolicy(n, n)
+}
+
+// shellCSP is the policy of the static /index.html the service worker keeps
+// with its headers: no nonce, since a cached nonce would be the same on
+// every offline load. Its inline scripts are allowed by hash. Styles are
+// 'unsafe-inline' only here: Angular adds its component styles at run time
+// and offline there is no fresh nonce to give them.
+func shellCSP(scriptHashes []string) string {
+	return contentSecurityPolicy(scriptHashes, []string{"'unsafe-inline'"})
+}
 
 // nonceFrom returns the CSP nonce that securityHeaders put in the request.
 func nonceFrom(r *http.Request) string {
@@ -47,15 +73,14 @@ func securityHeaders(https bool) func(http.Handler) http.Handler {
 			nonce := rand.Text() // 128 random bits from crypto/rand
 			r = r.WithContext(context.WithValue(r.Context(), nonceKey, nonce))
 			h := w.Header()
-			h.Set("Content-Security-Policy", strings.ReplaceAll(cspTemplate, "%N", nonce))
+			h.Set("Content-Security-Policy", nonceCSP(nonce))
 			h.Set("X-Content-Type-Options", "nosniff")
 			h.Set("X-Frame-Options", "DENY")
 			h.Set("Referrer-Policy", referrerPolicy(r.URL.Path))
 			h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
-			// same-origin-allow-popups instead of same-origin: the Telegram
-			// widget's iframe opens the oauth.telegram.org popup and needs it
-			// to keep its opener; other sites still cannot hold a reference to
-			// this window.
+			// same-origin-allow-popups instead of same-origin: /entrar opens
+			// the oauth.telegram.org popup, which answers through its opener;
+			// other sites still cannot hold a reference to this window.
 			h.Set("Cross-Origin-Opener-Policy", "same-origin-allow-popups")
 			h.Set("Cross-Origin-Resource-Policy", "same-origin")
 			if https {
