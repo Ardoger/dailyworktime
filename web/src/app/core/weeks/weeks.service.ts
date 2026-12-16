@@ -45,7 +45,7 @@ export interface WeekConflict {
   employee_ids: number[];
 }
 
-export interface WeekZone {
+interface WeekZone {
   id: number;
   name: string;
   employees: WeekEmployee[];
@@ -53,7 +53,7 @@ export interface WeekZone {
   conflict_days: number[];
 }
 
-export interface WeekVersion {
+interface WeekVersion {
   version: number;
   status: string;
   created_at: string;
