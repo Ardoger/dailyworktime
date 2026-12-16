@@ -1,5 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
+  "github-actions": false,
   "ignore": ["src/app/shared/stat-card/stat-card.component.ts"],
   "ignoreDependencies": ["@fontsource/nunito"],
   "ignoreIssues": {
