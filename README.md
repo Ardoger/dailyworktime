@@ -220,7 +220,9 @@ go run ./cmd/dailyworktime admin set-telegram ana@example.org 123456789
   siguiente).
 - Cada subida encola el trabajo `extract` en River en la misma transacción y queda en `audit_log`. Estados: `queued`,
   `extracting`, `review`, `published`, `failed` (con un mensaje genérico; el detalle va al registro del servidor).
-  Por ahora el trabajo solo pasa la subida a `review`: la extracción llega en un paso posterior.
+  El trabajo `extract` detecta la cuadrícula y lee el texto (OCR o Claude, ver abajo); el resultado queda en la
+  revisión con sus avisos (confianza baja, día o leyenda dudosos). Si no se detecta la tabla, la subida pasa igual a
+  `review` con un aviso para capturar a mano.
 - Límites: 10 subidas por hora por admin y un tope diario de extracciones (`max_extractions_per_day` en
   `/api/admin/config/settings`, 20 por defecto, por día de la zona horaria configurada). Ambos responden `429` con
   `Retry-After`.
@@ -286,9 +288,9 @@ go run ./cmd/dailyworktime admin set-telegram ana@example.org 123456789
 
 El `Dockerfile` de la raíz construye la imagen de producción en tres etapas:
 
-1. `node:24.15.0-slim`: `npm ci` y `ng build` de producción hacia `internal/webui/dist` (sin source maps; la etapa
+1. `node:26.15.0-slim`: `npm ci` y `ng build` de producción hacia `internal/webui/dist` (sin source maps; la etapa
    falla si aparece algún `.map`).
-2. `golang:1.26`: compila con `CGO_ENABLED=0`, `-trimpath` y `-ldflags "-s -w -X main.version=…"` para la
+2. `golang:1.27`: compila con `CGO_ENABLED=0`, `-trimpath` y `-ldflags "-s -w -X main.version=…"` para la
    arquitectura destino (compilación cruzada, sin emulación).
 3. `debian:trixie-slim`: Chromium, Tesseract con datos `spa`, fuentes DejaVu, Liberation y Noto Color Emoji
    (acentos y emoji básicos), `tzdata` y `ca-certificates`. Corre como el usuario sin privilegios `10001:10001`; se
@@ -378,7 +380,7 @@ En Windows, `scripts/verify.ps1` corre la suite completa del proyecto.
   temporal corre `migrate up` y `serve` desde la imagen, exige `/api/health` 200 y `healthcheck` en 0, pide las rutas
   sensibles de SEGURIDAD 18 (`/.env`, `/.git/config`, `/main.js.map`…: 404 o la SPA, nunca el archivo) y, al detener
   la base, exige que `healthcheck` falle. Después corre `trivy image` (la última versión publicada, o
-  `TRIVY_VERSION` si se fija en el workflow; la descarga se verifica con su archivo de sumas) con severidad `HIGH,CRITICAL`, `--ignore-unfixed` y escaneo de secretos: falla si hay
+  `TRIVY_VERSION` si se fija en el workflow; la descarga se verifica con su archivo de sumas) con severidad `HIGH,CRITICAL`, `--ignore-unfixed`, `--ignorefile .trivyignore` (excepciones con fecha de caducidad; hoy solo CVE-2026-150246, hasta 2027-01-31) y escaneo de secretos: falla si hay
   vulnerabilidades con corrección o algún secreto.
 
 - `deploy`: `shellcheck` sobre `deploy/**/*.sh`, `docker compose config` de `deploy/docker-compose.yml` con
