@@ -20,6 +20,7 @@ const DELIVERY_LABELS: Record<DeliveryStatus, string> = {
   skipped: 'Omitido',
   unchanged: 'Sin cambios',
   no_link: 'Sin vínculo de Telegram',
+  linked_late: 'Vinculada después de publicar',
 };
 
 const DAY_NAMES = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];

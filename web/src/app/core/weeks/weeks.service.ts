@@ -69,8 +69,8 @@ export interface WeekDetail {
   zones: WeekZone[];
 }
 
-/** `unchanged` and `no_link` are not stored: nothing was queued for that person. */
-export type DeliveryStatus = 'pending' | 'sent' | 'failed' | 'skipped' | 'unchanged' | 'no_link';
+/** `unchanged`, `no_link` and `linked_late` are not stored: nothing was queued for that person. */
+export type DeliveryStatus = 'pending' | 'sent' | 'failed' | 'skipped' | 'unchanged' | 'no_link' | 'linked_late';
 
 export interface PersonDelivery {
   employee_id: number;

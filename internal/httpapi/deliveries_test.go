@@ -181,6 +181,14 @@ func TestPublishDeliversOnlyToLinkedAndChangedPeople(t *testing.T) {
 		t.Errorf("Andrea = %v", a)
 	}
 
+	// Andrea links after the publish: still changed, still no notice for this
+	// version, and the state says so instead of "no link".
+	env.link(env.andrea, 502, 9002)
+	answer = env.api(http.MethodGet, "/api/admin/weeks/"+reviewWeek+"/deliveries", "", http.StatusOK)
+	if a := person(t, answer, env.andrea.ID); a["status"] != "linked_late" || a["linked"] != true {
+		t.Errorf("Andrea after linking = %v", a)
+	}
+
 	// The same schedule again: nobody changed, so nobody is notified.
 	same := env.publish()
 	if same.Version != 2 || len(same.ChangedEmployeeIDs) != 0 {
@@ -191,8 +199,7 @@ func TestPublishDeliversOnlyToLinkedAndChangedPeople(t *testing.T) {
 		t.Errorf("German after republishing = %v", g)
 	}
 
-	// Only Andrea's Saturday changes, and now she is linked too.
-	env.link(env.andrea, 502, 9002)
+	// Only Andrea's Saturday changes, and she is linked by now.
 	env.api(http.MethodPut, env.path("/cells"), `{"cells":[{"row":2,"day":6,"text":"D"}]}`, http.StatusOK)
 	third := env.publish()
 	if len(third.ChangedEmployeeIDs) != 1 || third.ChangedEmployeeIDs[0] != env.andrea.ID {

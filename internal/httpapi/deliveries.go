@@ -10,10 +10,13 @@ import (
 )
 
 // Delivery states that are not a stored status: the person had no changes in
-// the version, or changed but has no approved Telegram link.
+// the version, changed but has no approved Telegram link, or changed and
+// linked only after the publish (nothing was queued then, so no notice went
+// out for this version).
 const (
-	deliveryUnchanged = "unchanged"
-	deliveryNoLink    = "no_link"
+	deliveryUnchanged  = "unchanged"
+	deliveryNoLink     = "no_link"
+	deliveryLinkedLate = "linked_late"
 )
 
 type deliveryJSON struct {
@@ -100,6 +103,8 @@ func (a *weeksAPI) deliveries(w http.ResponseWriter, r *http.Request) {
 			p.Status, p.Attempts, p.SentAt, p.Error = row.Status, row.Attempts, row.SentAt, row.Error
 		case !p.Changed:
 			p.Status = deliveryUnchanged
+		case linked:
+			p.Status = deliveryLinkedLate
 		default:
 			p.Status = deliveryNoLink
 		}
