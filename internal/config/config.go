@@ -8,8 +8,8 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
-	"strconv"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -125,7 +125,7 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 	}
 	// The @ is optional: BotFather shows the name with it.
 	c.TelegramBotUsername = strings.TrimPrefix(get("TELEGRAM_BOT_USERNAME", ""), "@")
-	c.TelegramLoginMaxAge, err =time.ParseDuration(get("TELEGRAM_LOGIN_MAX_AGE", DefaultTelegramLoginMaxAge.String()))
+	c.TelegramLoginMaxAge, err = time.ParseDuration(get("TELEGRAM_LOGIN_MAX_AGE", DefaultTelegramLoginMaxAge.String()))
 	if err != nil || c.TelegramLoginMaxAge < time.Minute || c.TelegramLoginMaxAge > 7*24*time.Hour {
 		errs = append(errs, errors.New("TELEGRAM_LOGIN_MAX_AGE must be a duration between 1m and 168h, such as 24h"))
 	}

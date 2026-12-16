@@ -95,6 +95,14 @@ go run ./cmd/dailyworktime admin set-telegram ana@example.org 123456789
   foto) crea una subida con las mismas validaciones que la web y el bot responde con el enlace a `/admin/revision/{id}`.
 - Límites: 10 mensajes o botones por minuto y usuario, 10 imágenes por hora y admin. Se ignoran grupos, canales y
   bots. El token nunca aparece en logs ni errores.
+- Entrar en la web: `/entrar` muestra el Telegram Login Widget si además se define `TELEGRAM_BOT_USERNAME` (nombre
+  público del bot) y el dominio está registrado en BotFather (`/setdomain`). `POST /api/auth/telegram` comprueba la
+  firma (HMAC-SHA256 con la clave SHA-256 del token, en tiempo constante) y que `auth_date` no tenga más de
+  `TELEGRAM_LOGIN_MAX_AGE` (24 h por defecto) ni esté en el futuro; solo con una vinculación aprobada abre la sesión de
+  colaborador (30 días como máximo, 7 sin actividad). Si no, responde 403 y pide vincular primero con `/vincular`.
+  Mismos límites que el login de admin (por IP y por cuenta) y cada entrada o rechazo verificado queda en `audit_log`.
+  La CSP solo admite `https://telegram.org` en `script-src` y `https://oauth.telegram.org` en `frame-src`, y
+  `Cross-Origin-Opener-Policy` es `same-origin-allow-popups` para que la ventana de Telegram pueda responder.
 
 ## Sesiones y CSRF
 

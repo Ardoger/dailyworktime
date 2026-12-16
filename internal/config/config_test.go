@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Ardoger/dailyworktime/internal/config"
 )
@@ -33,6 +34,31 @@ func TestDefaults(t *testing.T) {
 	c, err = config.FromLookup(lookup(map[string]string{"CHROMIUM_NO_SANDBOX": "true"}))
 	if err != nil || !c.ChromiumNoSandbox || !strings.Contains(c.String(), "CHROMIUM_NO_SANDBOX=true") {
 		t.Errorf("CHROMIUM_NO_SANDBOX=true: %+v, %v", c, err)
+	}
+}
+
+func TestTelegramLoginSettings(t *testing.T) {
+	c, err := config.FromLookup(lookup(nil))
+	if err != nil || c.TelegramBotUsername != "" || c.TelegramLoginMaxAge != config.DefaultTelegramLoginMaxAge {
+		t.Errorf("defaults: %q %v, %v", c.TelegramBotUsername, c.TelegramLoginMaxAge, err)
+	}
+	c, err = config.FromLookup(lookup(map[string]string{"TELEGRAM_BOT_USERNAME": " @dwt_horarios_bot ", "TELEGRAM_LOGIN_MAX_AGE": "2h"}))
+	if err != nil || c.TelegramBotUsername != "dwt_horarios_bot" || c.TelegramLoginMaxAge != 2*time.Hour {
+		t.Errorf("set: %q %v, %v", c.TelegramBotUsername, c.TelegramLoginMaxAge, err)
+	}
+	if !strings.Contains(c.String(), "TELEGRAM_BOT_USERNAME=dwt_horarios_bot") {
+		t.Errorf("the public bot name is not shown: %s", c)
+	}
+	for _, env := range []map[string]string{
+		{"TELEGRAM_LOGIN_MAX_AGE": "soon"},
+		{"TELEGRAM_LOGIN_MAX_AGE": "10s"},
+		{"TELEGRAM_LOGIN_MAX_AGE": "720h"},
+		{"TELEGRAM_BOT_USERNAME": "a b"},
+		{"TELEGRAM_BOT_USERNAME": "bot<script>"},
+	} {
+		if _, err := config.FromLookup(lookup(env)); err == nil {
+			t.Errorf("%v accepted", env)
+		}
 	}
 }
 
