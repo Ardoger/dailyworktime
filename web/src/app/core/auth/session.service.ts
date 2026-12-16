@@ -79,6 +79,23 @@ export class SessionService {
     return me;
   }
 
+  /**
+   * Asks for an admin password recovery link. The server answers the same whether the account exists or not; rejects
+   * only with an ApiError such as 429 (too many requests) or a network failure.
+   */
+  async recoverPassword(email: string): Promise<void> {
+    await firstValueFrom(this.api.post<unknown>('/auth/recover', { email }));
+  }
+
+  /**
+   * Sets a new admin password with the token of a recovery link. The server closes every session of the admin, so the
+   * local one is forgotten too. Rejects with an ApiError (400 with code invalid_link or weak_password, 429).
+   */
+  async resetPassword(token: string, password: string): Promise<void> {
+    await firstValueFrom(this.api.post<unknown>('/auth/reset', { token, password }));
+    this.state.set(null);
+  }
+
   /** Ends the session on the server; locally it is gone even if the call fails. */
   async logout(): Promise<void> {
     try {

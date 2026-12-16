@@ -15,6 +15,7 @@ import (
 	"github.com/Ardoger/dailyworktime/internal/httpapi"
 	"github.com/Ardoger/dailyworktime/internal/intake"
 	"github.com/Ardoger/dailyworktime/internal/jobs"
+	"github.com/Ardoger/dailyworktime/internal/mail"
 	"github.com/Ardoger/dailyworktime/internal/ocr"
 	"github.com/Ardoger/dailyworktime/internal/render"
 	"github.com/Ardoger/dailyworktime/internal/store"
@@ -78,6 +79,24 @@ func runServe(ctx context.Context, cfg config.Config, args []string, _ io.Writer
 		tgClient = telegram.NewAPIClient(cfg.TelegramBotToken, slog.Default())
 		jobCfg.Sender = tgClient
 	}
+	// Without SMTP_HOST the e-mail channel is off (mail.New logs it); a nil
+	// *mail.Client must not become a non-nil Mailer.
+	mailer, err := mail.New(mail.Config{
+		Host: cfg.SMTPHost, Port: cfg.SMTPPort, User: cfg.SMTPUser, Password: cfg.SMTPPassword, From: cfg.SMTPFrom,
+	}, slog.Default())
+	if err != nil {
+		return err
+	}
+	// The recovery links go through the same SMTP client; without it the
+	// CLI reset-password is the only way to reset an admin password.
+	var resetSender mail.Sender
+	if mailer != nil {
+		jobCfg.Mailer = mailer
+		resetSender = mailer
+	}
+	recovery := auth.NewRecovery(auth.RecoveryConfig{
+		Repo: st, Sender: resetSender, PublicURL: cfg.PublicURL, Logger: slog.Default(),
+	})
 	queue, err := jobs.New(pool, jobCfg)
 	if err != nil {
 		return err
@@ -108,6 +127,7 @@ func runServe(ctx context.Context, cfg config.Config, args []string, _ io.Writer
 		DB:             pool,
 		HTTPS:          cfg.HTTPS(),
 		Auth:           auth.New(st),
+		Recovery:       recovery,
 		Config:         st,
 		CSRFKey:        []byte(cfg.SessionSecret),
 		TrustedProxies: cfg.TrustedProxies,
@@ -165,6 +185,16 @@ func runServe(ctx context.Context, cfg config.Config, args []string, _ io.Writer
 	// The bot stops polling with ctx; wait for the update in hand, if any.
 	select {
 	case <-botDone:
+	case <-shutdownCtx.Done():
+	}
+	// Recovery e-mails on their way get what is left too.
+	recoveryDone := make(chan struct{})
+	go func() {
+		recovery.Wait()
+		close(recoveryDone)
+	}()
+	select {
+	case <-recoveryDone:
 	case <-shutdownCtx.Done():
 	}
 	if serveErr != nil {

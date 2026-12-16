@@ -3,7 +3,6 @@ package httpapi
 import (
 	"errors"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/Ardoger/dailyworktime/internal/auth"
@@ -20,6 +19,12 @@ type authAPI struct {
 	loginByAccount *limiter
 	telegram       TelegramLogin
 	now            func() time.Time
+
+	// recovery is nil when the password recovery routes are off.
+	recovery         *auth.Recovery
+	recoverByIP      *limiter
+	recoverByAccount *limiter
+	resetByIP        *limiter
 }
 
 type loginRequest struct {
@@ -51,11 +56,7 @@ func (a *authAPI) login(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONLimit(w, r, &req, loginMaxBody) {
 		return
 	}
-	account := strings.ToLower(strings.TrimSpace(req.Email))
-	if len(account) > 254 {
-		account = account[:254]
-	}
-	if ok, retry := a.loginByAccount.allow(account); !ok {
+	if ok, retry := a.loginByAccount.allow(accountKey(req.Email)); !ok {
 		a.logger.WarnContext(r.Context(), "login rate limit by account", "ip", ip)
 		tooManyRequests(w, retry)
 		return

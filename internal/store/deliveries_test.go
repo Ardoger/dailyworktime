@@ -132,3 +132,34 @@ func TestTelegramLinksListAndAdminRevoke(t *testing.T) {
 		t.Errorf("chats after revoke = %v", chats)
 	}
 }
+
+func TestEmailRecipientsNeedAddressOptInAndActive(t *testing.T) {
+	st := store.New(storetest.Pool(t))
+	ctx := context.Background()
+	zones, err := st.Zones(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mk := func(name, email string, optIn, active bool) int64 {
+		t.Helper()
+		e, err := st.CreateEmployee(ctx, nil, store.Employee{
+			ZoneID: zones[0].ID, DisplayName: name, Email: email, EmailOptIn: optIn, Active: active,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return e.ID
+	}
+	ok := mk("Con Permiso", "ok@example.org", true, true)
+	noOpt := mk("Sin Permiso", "no@example.org", false, true)
+	noMail := mk("Sin Correo", "", false, true) // the schema forbids opt-in without an address
+	inactive := mk("Inactiva", "off@example.org", true, false)
+
+	got, err := st.EmailRecipients(ctx, []int64{ok, noOpt, noMail, inactive})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[ok].Email != "ok@example.org" || got[ok].Name != "Con Permiso" {
+		t.Fatalf("recipients = %+v", got)
+	}
+}
