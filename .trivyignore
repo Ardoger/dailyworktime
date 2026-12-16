@@ -1,0 +1,8 @@
+# CVE-2026-150246 (HIGH) in the Debian 13 packages login.defs and passwd
+# (installed 1:4.17.4-2+deb13u1, fixed in 1:4.17.5-0+deb13u1).
+# The fix is not yet published in trixie, trixie-security or trixie-updates,
+# so the apt-get upgrade in the Dockerfile cannot pick it up. The image does not
+# install AccountsService and does not use passwd/login at runtime (the process
+# runs as an unprivileged user). Review when the package is released; the entry
+# expires on its own on the date below.
+CVE-2026-150246 exp:2027-01-31

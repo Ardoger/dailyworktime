@@ -212,7 +212,7 @@ jobs:
       - name: trivy (amd64 image)
         run: |
           "$RUNNER_TEMP/trivy" image --scanners vuln,secret --severity HIGH,CRITICAL \
-            --ignore-unfixed --exit-code 1 --no-progress "$IMAGE"
+            --ignore-unfixed --ignorefile .trivyignore --exit-code 1 --no-progress "$IMAGE"
 
   # Deployment files: shell scripts, the production Compose file and the Caddyfile.
   deploy:
