@@ -25,6 +25,15 @@ func newLimiter(limit int, window time.Duration, now func() time.Time) *limiter 
 	return &limiter{limit: limit, window: window, now: now, hits: map[int64]*hitWindow{}}
 }
 
+// full reports whether key has used up its window, without counting a hit.
+func (l *limiter) full(key int64) bool {
+	now := l.now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	w := l.hits[key]
+	return w != nil && now.Sub(w.start) < l.window && w.n >= l.limit
+}
+
 // allow counts one hit for key and reports whether it is within the limit.
 // Over it, warn is true only the first time in the window, so the bot tells
 // the user once instead of answering every extra message.

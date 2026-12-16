@@ -381,7 +381,9 @@ func (b *Bot) image(ctx context.Context, m *Message) {
 		b.internal(ctx, m.ChatID, "uploads", errors.New("uploads are not configured"))
 		return
 	}
-	if ok, _ := b.perAdmin.allow(m.From.ID); !ok {
+	// The hourly limit is checked before the download but spent only after
+	// it succeeds: a failed download does not cost the admin an upload.
+	if b.perAdmin.full(m.From.ID) {
 		b.send(ctx, m.ChatID, msgUploadLimit, nil)
 		return
 	}
@@ -405,6 +407,10 @@ func (b *Bot) image(ctx context.Context, m *Message) {
 	if err != nil {
 		b.logger.WarnContext(ctx, "telegram: download file", "error", err)
 		b.send(ctx, m.ChatID, msgUploadFailed, nil)
+		return
+	}
+	if ok, _ := b.perAdmin.allow(m.From.ID); !ok {
+		b.send(ctx, m.ChatID, msgUploadLimit, nil)
 		return
 	}
 	up, err := b.uploads.Create(ctx, data, intake.SourceTelegram, admin.ID)

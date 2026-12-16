@@ -143,6 +143,11 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 			errs = append(errs, err)
 		}
 	}
+	if c.SMTPHost != "" && c.PublicURL == "" {
+		// The recovery e-mails link to PUBLIC_URL; without it the link
+		// would be relative and useless in a mail client.
+		errs = append(errs, errors.New("PUBLIC_URL is required when SMTP_HOST is set: the password recovery e-mails link to it"))
+	}
 	if c.TrustedProxies, err = parseProxies(get("TRUSTED_PROXY", "")); err != nil {
 		errs = append(errs, err)
 	}

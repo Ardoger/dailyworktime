@@ -451,3 +451,21 @@ func TestUploadLimitPerAdmin(t *testing.T) {
 		t.Errorf("uploads stored: %d", n)
 	}
 }
+
+func TestFailedDownloadsDoNotSpendTheUploadLimit(t *testing.T) {
+	e := newBotEnv(t)
+	// Files the fake client cannot download: Telegram failed to hand them over.
+	for i := range DefaultUploadLimit + 2 {
+		got := last(t, e.sendFile(adminUser, &File{ID: "gone" + itoa(int64(i)), Size: 100}, false, nil))
+		if got.text != msgUploadFailed {
+			t.Fatalf("failed download %d = %q", i, got.text)
+		}
+	}
+	got := last(t, e.sendFile(adminUser, &File{ID: "ok"}, false, pngImage(t, 42)))
+	if !strings.Contains(got.text, reviewPath) {
+		t.Errorf("upload after failed downloads = %q, want the review link", got.text)
+	}
+	if n, _ := e.uploads(); n != 1 {
+		t.Errorf("uploads stored: %d", n)
+	}
+}
