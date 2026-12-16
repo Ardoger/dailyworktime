@@ -11,6 +11,9 @@ interface Me {
   email?: string;
 }
 
+/** The user object the Telegram Login Widget hands its data-onauth callback, signed by Telegram. */
+export type TelegramAuthData = Record<string, string | number>;
+
 /**
  * The signed-in user. The session itself is an HttpOnly cookie the app never sees; this service only mirrors what the
  * server says. Access decisions are the server's: the guard built on it is a convenience.
@@ -52,6 +55,26 @@ export class SessionService {
   /** Signs an admin in; rejects with an ApiError (401 invalid credentials, 429 too many attempts). */
   async login(email: string, password: string): Promise<Me> {
     const me = await firstValueFrom(this.api.post<Me>('/auth/login', { email, password }));
+    this.state.set(me);
+    return me;
+  }
+
+  /** The public name of the bot of the Telegram Login Widget; '' when the server has no bot (or cannot say). */
+  async telegramBot(): Promise<string> {
+    try {
+      const cfg = await firstValueFrom(this.api.get<{ botUsername: string }>('/auth/telegram'));
+      return cfg.botUsername ?? '';
+    } catch {
+      return '';
+    }
+  }
+
+  /**
+   * Signs an employee in with the answer of the Telegram Login Widget, sent as it came: the server checks its signature
+   * and age. Rejects with an ApiError (401 not verified, 403 no approved link, 429 too many attempts).
+   */
+  async loginTelegram(answer: TelegramAuthData): Promise<Me> {
+    const me = await firstValueFrom(this.api.post<Me>('/auth/telegram', answer));
     this.state.set(me);
     return me;
   }

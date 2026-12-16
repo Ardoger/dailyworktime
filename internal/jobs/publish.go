@@ -64,7 +64,10 @@ type publishWorker struct {
 	after AfterPublish
 	// renders queues the image of each person once published.
 	renders bool
-	logger  *slog.Logger
+	// deliveries queues the Telegram notice of each changed person.
+	deliveries bool
+	dstore     deliverStore
+	logger     *slog.Logger
 }
 
 // Work builds the version of the upload's week with the current rules and
@@ -128,6 +131,13 @@ func (w *publishWorker) Work(ctx context.Context, job *river.Job[PublishArgs]) e
 		// Returning the error retries the job: saving again finds the version
 		// this job already saved and only the queueing runs again.
 		if err := enqueueRenders(ctx, saved.WeekStart, ns.Days); err != nil {
+			return err
+		}
+	}
+	if w.deliveries {
+		// Only who changed since the previous version, and only with an
+		// approved link; a retry finds the delivery rows already there.
+		if err := enqueueDeliveries(ctx, w.dstore, saved); err != nil {
 			return err
 		}
 	}

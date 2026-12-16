@@ -17,10 +17,18 @@ const (
 	sessionKey
 )
 
+// Exact origins of the Telegram Login Widget of /entrar: its script and the
+// iframe with the button. They are the only third parties the CSP allows.
+const (
+	telegramWidgetScriptOrigin = "https://telegram.org"
+	telegramWidgetFrameOrigin  = "https://oauth.telegram.org"
+)
+
 // cspTemplate is the Content-Security-Policy; %N is replaced by the nonce of
 // each request.
-const cspTemplate = "default-src 'self'; script-src 'self' 'nonce-%N'; style-src 'self' 'nonce-%N'; " +
-	"img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; " +
+const cspTemplate = "default-src 'self'; script-src 'self' 'nonce-%N' " + telegramWidgetScriptOrigin + "; " +
+	"style-src 'self' 'nonce-%N'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; " +
+	"frame-src " + telegramWidgetFrameOrigin + "; frame-ancestors 'none'; " +
 	"worker-src 'self'; manifest-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'"
 
 // nonceFrom returns the CSP nonce that securityHeaders put in the request.
@@ -44,7 +52,11 @@ func securityHeaders(https bool) func(http.Handler) http.Handler {
 			h.Set("X-Frame-Options", "DENY")
 			h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 			h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
-			h.Set("Cross-Origin-Opener-Policy", "same-origin")
+			// same-origin-allow-popups instead of same-origin: the Telegram
+			// widget's iframe opens the oauth.telegram.org popup and needs it
+			// to keep its opener; other sites still cannot hold a reference to
+			// this window.
+			h.Set("Cross-Origin-Opener-Policy", "same-origin-allow-popups")
 			h.Set("Cross-Origin-Resource-Policy", "same-origin")
 			if https {
 				h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")

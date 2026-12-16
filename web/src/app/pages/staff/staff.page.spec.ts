@@ -3,12 +3,34 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { ApiError } from '../../core/api/api-error';
 import { CatalogService, Employee, Zone } from '../../core/catalog/catalog.service';
+import { LinksService, TelegramLink } from '../../core/links/links.service';
 import { StaffPage } from './staff.page';
 
 describe('StaffPage', () => {
   let fixture: ComponentFixture<StaffPage>;
   let el: HTMLElement;
   let catalog: jasmine.SpyObj<CatalogService>;
+  let links: jasmine.SpyObj<LinksService>;
+
+  const pendingLink: TelegramLink = {
+    id: 9,
+    employee_id: 5,
+    employee: 'Beto <i>',
+    zone: 'Zona 1',
+    telegram_user_id: 501,
+    status: 'pending',
+    requested_at: '2026-12-13T10:00:00Z',
+    expires_at: '2026-12-20T10:00:00Z',
+    decided_at: null,
+  };
+  const approvedLink: TelegramLink = {
+    ...pendingLink,
+    id: 8,
+    employee_id: 4,
+    employee: 'Ana',
+    status: 'approved',
+    decided_at: '2026-12-13T11:00:00Z',
+  };
 
   const zones: Zone[] = [{ id: 1, name: 'Zona 1', sort_order: 0, rest_limit: null, active: true }];
   const employees: Employee[] = [
@@ -16,7 +38,7 @@ describe('StaffPage', () => {
   ];
 
   async function settle(): Promise<void> {
-    await fixture.whenStable();
+    await new Promise<void>((resolve) => setTimeout(resolve));
     fixture.detectChanges();
   }
 
@@ -43,17 +65,61 @@ describe('StaffPage', () => {
     c['zones'] = signal(zones);
     c['employees'] = signal(employees);
     catalog.load.and.resolveTo();
-    TestBed.configureTestingModule({ imports: [StaffPage], providers: [{ provide: CatalogService, useValue: catalog }] });
+    links = jasmine.createSpyObj<LinksService>('LinksService', ['list', 'approve', 'reject', 'revoke']);
+    links.list.and.callFake((status) => Promise.resolve(status === 'pending' ? [pendingLink] : [approvedLink]));
+    TestBed.configureTestingModule({
+      imports: [StaffPage],
+      providers: [
+        { provide: CatalogService, useValue: catalog },
+        { provide: LinksService, useValue: links },
+      ],
+    });
     fixture = TestBed.createComponent(StaffPage);
     el = fixture.nativeElement;
     fixture.detectChanges();
     await settle();
   });
 
-  it('lists zones and employees and leaves Telegram for later', () => {
+  it('lists zones and employees and marks who is linked', () => {
     expect(el.querySelector<HTMLInputElement>('input[aria-label="Nombre de Ana"]')?.value).toBe('Ana');
     expect(el.querySelector<HTMLInputElement>('input[aria-label="Alias de Ana"]')?.value).toBe('Anita');
-    expect(el.textContent).toContain('Próximamente');
+    expect(el.textContent).not.toContain('Próximamente');
+    expect(el.querySelector('table[aria-label="Vinculaciones activas"]')?.textContent).toContain('Ana');
+  });
+
+  it('lists the pending link requests as text', () => {
+    const rows = el.querySelectorAll('table[aria-label="Solicitudes pendientes"] tbody tr');
+    expect(rows.length).toBe(1);
+    expect(rows[0].textContent).toContain('Beto <i>');
+    expect(rows[0].querySelector('i')).toBeNull();
+  });
+
+  it('approves a request and reloads the lists', async () => {
+    links.approve.and.resolveTo({ ...pendingLink, status: 'approved' });
+    links.list.calls.reset();
+    button('Aprobar').click();
+    await settle();
+    expect(links.approve).toHaveBeenCalledWith(9);
+    expect(links.list).toHaveBeenCalledWith('pending');
+    expect(links.list).toHaveBeenCalledWith('approved');
+  });
+
+  it('rejects a request and unlinks a linked person', async () => {
+    links.reject.and.resolveTo({ ...pendingLink, status: 'rejected' });
+    links.revoke.and.resolveTo({ ...approvedLink, status: 'revoked' });
+    button('Rechazar').click();
+    await settle();
+    expect(links.reject).toHaveBeenCalledWith(9);
+    button('Desvincular').click();
+    await settle();
+    expect(links.revoke).toHaveBeenCalledWith(8);
+  });
+
+  it('shows the server error when a decision fails', async () => {
+    links.approve.and.rejectWith(new ApiError(409, 'Error 409: la solicitud ya fue resuelta'));
+    button('Aprobar').click();
+    await settle();
+    expect(el.querySelector('.alert-danger')?.textContent).toContain('ya fue resuelta');
   });
 
   it('adds an employee with its aliases split on commas', async () => {

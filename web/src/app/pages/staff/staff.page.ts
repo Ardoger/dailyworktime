@@ -1,7 +1,9 @@
+import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 
 import { errorMessage } from '../../core/api/api-error';
 import { CatalogService, EmployeeInput, Zone } from '../../core/catalog/catalog.service';
+import { LinksService, TelegramLink } from '../../core/links/links.service';
 
 /** An employee row of the form: aliases are edited as one comma-separated text. */
 interface EmployeeDraft {
@@ -27,12 +29,14 @@ const emptyEmployee = (zoneId: number): EmployeeDraft => ({
 /** Admin page of zones and employees. Deactivating keeps the history; nothing is deleted. */
 @Component({
   selector: 'app-staff-page',
+  imports: [DatePipe],
   templateUrl: './staff.page.html',
   styleUrl: './staff.page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class StaffPage implements OnInit {
   private readonly catalog = inject(CatalogService);
+  private readonly links = inject(LinksService);
 
   protected readonly loading = signal(true);
   protected readonly loadError = signal('');
@@ -44,9 +48,48 @@ export class StaffPage implements OnInit {
   protected readonly newZone = signal('');
   protected readonly employees = signal<EmployeeDraft[]>([]);
   protected readonly newEmployee = signal<EmployeeDraft>(emptyEmployee(0));
+  protected readonly pending = signal<TelegramLink[]>([]);
+  protected readonly linked = signal<TelegramLink[]>([]);
+  protected readonly linkError = signal('');
 
   ngOnInit(): void {
     void this.load();
+  }
+
+  protected isLinked(employeeId: number): boolean {
+    return this.linked().some((l) => l.employee_id === employeeId);
+  }
+
+  private async loadLinks(): Promise<void> {
+    try {
+      const [pending, linked] = await Promise.all([this.links.list('pending'), this.links.list('approved')]);
+      this.pending.set(pending);
+      this.linked.set(linked);
+    } catch (err) {
+      this.linkError.set(errorMessage(err));
+    }
+  }
+
+  /** Approves or rejects a request; the employee is told on Telegram by the server. */
+  protected async decide(l: TelegramLink, approve: boolean): Promise<void> {
+    await this.changeLink(() => (approve ? this.links.approve(l.id) : this.links.reject(l.id)));
+  }
+
+  protected async unlink(l: TelegramLink): Promise<void> {
+    await this.changeLink(() => this.links.revoke(l.id));
+  }
+
+  private async changeLink(work: () => Promise<TelegramLink>): Promise<void> {
+    this.busy.set(true);
+    this.linkError.set('');
+    try {
+      await work();
+    } catch (err) {
+      this.linkError.set(errorMessage(err));
+    } finally {
+      this.busy.set(false);
+    }
+    await this.loadLinks();
   }
 
   protected async load(): Promise<void> {
@@ -55,6 +98,7 @@ export class StaffPage implements OnInit {
     try {
       await this.catalog.load();
       this.sync();
+      await this.loadLinks();
     } catch (err) {
       this.loadError.set(errorMessage(err));
     } finally {

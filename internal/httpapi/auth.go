@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/Ardoger/dailyworktime/internal/auth"
 	"github.com/Ardoger/dailyworktime/internal/store"
@@ -17,6 +18,8 @@ type authAPI struct {
 	*sessions
 	loginByIP      *limiter
 	loginByAccount *limiter
+	telegram       TelegramLogin
+	now            func() time.Time
 }
 
 type loginRequest struct {

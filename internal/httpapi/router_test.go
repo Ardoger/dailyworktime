@@ -89,7 +89,7 @@ func TestSecurityHeaders(t *testing.T) {
 		"X-Frame-Options":              "DENY",
 		"Referrer-Policy":              "strict-origin-when-cross-origin",
 		"Permissions-Policy":           "camera=(), microphone=(), geolocation=(), payment=()",
-		"Cross-Origin-Opener-Policy":   "same-origin",
+		"Cross-Origin-Opener-Policy":   "same-origin-allow-popups",
 		"Cross-Origin-Resource-Policy": "same-origin",
 		"Cache-Control":                "no-store",
 		"Content-Type":                 "application/json; charset=utf-8",

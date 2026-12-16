@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/Ardoger/dailyworktime/internal/auth"
+	"github.com/Ardoger/dailyworktime/internal/intake"
 	"github.com/Ardoger/dailyworktime/internal/render"
 	"github.com/Ardoger/dailyworktime/internal/store"
 	"github.com/Ardoger/dailyworktime/internal/webui"
@@ -53,6 +54,12 @@ type Deps struct {
 	// Renders serves the PNG and ZIP downloads of the published weeks; nil
 	// leaves those routes unregistered.
 	Renders *render.Service
+	// Links tells an employee on Telegram that an admin decided on their
+	// link; nil when the bot is off.
+	Links LinkNotifier
+	// Telegram enables the employee sign-in with the Telegram Login Widget
+	// (POST /api/auth/telegram) when it has a bot token and Links.
+	Telegram TelegramLogin
 	// UploadLimit is uploads per hour and admin; 0 uses the default.
 	UploadLimit int
 	// TrustedProxies may set X-Forwarded-For (TRUSTED_PROXY).
@@ -118,6 +125,8 @@ func NewRouter(d Deps) http.Handler {
 			sessions:       &sessions{svc: d.Auth, csrfKey: d.CSRFKey, secure: d.HTTPS, logger: d.Logger},
 			loginByIP:      newLimiter(loginLimit, time.Minute, now),
 			loginByAccount: newLimiter(loginLimit, time.Minute, now),
+			telegram:       d.Telegram,
+			now:            now,
 		}
 	}
 
@@ -153,6 +162,10 @@ func NewRouter(d Deps) http.Handler {
 				r.Post("/auth/login", authAPIs.login)
 				r.Post("/auth/logout", authAPIs.logout)
 				r.Get("/auth/me", authAPIs.me)
+				r.Get("/auth/telegram", authAPIs.telegramConfig)
+				if d.Telegram.enabled() {
+					r.Post("/auth/telegram", authAPIs.telegramLogin)
+				}
 			}
 		})
 		group(api, "/admin", RoleAdmin, func(r chi.Router) {
@@ -162,12 +175,16 @@ func NewRouter(d Deps) http.Handler {
 			if d.Config != nil {
 				(&weeksAPI{st: d.Config}).routes(r)
 			}
+			if d.Config != nil {
+				(&linksAPI{st: d.Config, notify: d.Links, now: now, logger: d.Logger}).routes(r)
+			}
 			if d.Renders != nil {
 				(&rendersAPI{svc: d.Renders, logger: d.Logger}).routes(r)
 			}
 			if d.Config != nil && d.Jobs != nil && d.Storage != nil {
 				(&uploadsAPI{
 					st: d.Config, jobs: d.Jobs, storage: d.Storage, now: now, logger: d.Logger,
+					intake:  intake.New(d.Config, d.Jobs.EnqueueExtract, d.Storage, now, d.Logger),
 					perHour: newLimiter(limit(d.UploadLimit, DefaultUploadLimit), time.Hour, now),
 				}).routes(r)
 			}

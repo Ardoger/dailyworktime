@@ -30,6 +30,7 @@ func (a *weeksAPI) routes(r chi.Router) {
 	r.Get("/weeks", a.list)
 	r.Get("/weeks/{start}", a.get)
 	r.Post("/weeks/{start}/recalculate", a.recalculate)
+	r.Get("/weeks/{start}/deliveries", a.deliveries)
 }
 
 type weekSummaryJSON struct {

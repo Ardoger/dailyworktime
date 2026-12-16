@@ -13,10 +13,12 @@ import (
 	"github.com/Ardoger/dailyworktime/internal/auth"
 	"github.com/Ardoger/dailyworktime/internal/config"
 	"github.com/Ardoger/dailyworktime/internal/httpapi"
+	"github.com/Ardoger/dailyworktime/internal/intake"
 	"github.com/Ardoger/dailyworktime/internal/jobs"
 	"github.com/Ardoger/dailyworktime/internal/ocr"
 	"github.com/Ardoger/dailyworktime/internal/render"
 	"github.com/Ardoger/dailyworktime/internal/store"
+	"github.com/Ardoger/dailyworktime/internal/telegram"
 	"github.com/Ardoger/dailyworktime/internal/vision"
 )
 
@@ -68,11 +70,38 @@ func runServe(ctx context.Context, cfg config.Config, args []string, _ io.Writer
 	browser := render.NewBrowser(cfg.ChromiumPath, cfg.ChromiumNoSandbox, render.DefaultCaptureTimeout)
 	defer browser.Close()
 	renders := render.NewService(st, browser, storage, slog.Default())
-	queue, err := jobs.New(pool, jobs.Config{
-		Store: st, Originals: storage, Reader: reader, Renderer: renders, Logger: slog.Default(),
-	})
+	// The Telegram client exists before the queue: the deliver job sends the
+	// PNGs through it. It only connects once startTelegram runs it.
+	var tgClient *telegram.APIClient
+	jobCfg := jobs.Config{Store: st, Originals: storage, Reader: reader, Renderer: renders, Logger: slog.Default()}
+	if cfg.TelegramBotToken != "" {
+		tgClient = telegram.NewAPIClient(cfg.TelegramBotToken, slog.Default())
+		jobCfg.Sender = tgClient
+	}
+	queue, err := jobs.New(pool, jobCfg)
 	if err != nil {
 		return err
+	}
+	var tbot *telegram.Bot
+	var links httpapi.LinkNotifier
+	if tgClient != nil {
+		tbot = telegram.New(telegram.Config{
+			Client:    tgClient,
+			Store:     st,
+			Uploads:   intake.New(st, queue.EnqueueExtract, storage, nil, slog.Default()),
+			Renders:   renders,
+			PublicURL: cfg.PublicURL,
+			Logger:    slog.Default(),
+		})
+		links = tbot
+	}
+	// The Login Widget answers are signed with the bot token: without it
+	// /entrar hides the Telegram button and nobody signs in that way.
+	tgLogin := httpapi.TelegramLogin{
+		BotToken:    cfg.TelegramBotToken,
+		BotUsername: cfg.TelegramBotUsername,
+		MaxAge:      cfg.TelegramLoginMaxAge,
+		Links:       st,
 	}
 	handler := httpapi.NewRouter(httpapi.Deps{
 		Logger:         slog.Default(),
@@ -85,6 +114,8 @@ func runServe(ctx context.Context, cfg config.Config, args []string, _ io.Writer
 		Jobs:           queue,
 		Storage:        storage,
 		Renders:        renders,
+		Links:          links,
+		Telegram:       tgLogin,
 	})
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
@@ -102,6 +133,7 @@ func runServe(ctx context.Context, cfg config.Config, args []string, _ io.Writer
 	if err := queue.Start(context.WithoutCancel(ctx)); err != nil {
 		return err
 	}
+	botDone := startTelegram(ctx, tgClient, tbot)
 	errc := make(chan error, 1)
 	go func() {
 		slog.InfoContext(ctx, "listening", "addr", cfg.HTTPAddr, "public_url", cfg.PublicURL)
@@ -130,11 +162,34 @@ func runServe(ctx context.Context, cfg config.Config, args []string, _ io.Writer
 	if err := queue.Stop(shutdownCtx); err != nil {
 		serveErr = errors.Join(serveErr, err)
 	}
+	// The bot stops polling with ctx; wait for the update in hand, if any.
+	select {
+	case <-botDone:
+	case <-shutdownCtx.Done():
+	}
 	if serveErr != nil {
 		return serveErr
 	}
 	slog.Info("stopped")
 	return nil
+}
+
+// startTelegram runs the bot on long polling when there is one (it exists
+// only with TELEGRAM_BOT_TOKEN) and returns a channel closed once it stopped
+// (at once without a bot). Images sent to the bot go through the same intake
+// as the web uploads.
+func startTelegram(ctx context.Context, client *telegram.APIClient, tbot *telegram.Bot) <-chan struct{} {
+	done := make(chan struct{})
+	if client == nil {
+		slog.InfoContext(ctx, "TELEGRAM_BOT_TOKEN not set: the Telegram bot is off")
+		close(done)
+		return done
+	}
+	go func() {
+		defer close(done)
+		client.Run(ctx, tbot.Handle)
+	}()
+	return done
 }
 
 // textReader picks who reads the image text: Claude only when TEXT_READER is

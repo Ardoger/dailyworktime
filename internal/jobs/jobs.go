@@ -45,13 +45,20 @@ type Config struct {
 	// Renderer renders the PNG of each person after a publication; nil
 	// queues no render jobs.
 	Renderer Renderer
-	Logger   *slog.Logger
+	// Sender sends each changed person their PNG on Telegram after a
+	// publication; nil queues no deliveries (the bot is off). It needs
+	// Renderer.
+	Sender Sender
+	// Now is the clock of the deliveries; nil uses time.Now.
+	Now    func() time.Time
+	Logger *slog.Logger
 }
 
 // jobStore is what the workers of all the jobs need from the store.
 type jobStore interface {
 	uploadStore
 	publishStore
+	deliverStore
 }
 
 // Client enqueues jobs and, once started, works them.
@@ -76,11 +83,21 @@ func New(pool *pgxpool.Pool, cfg Config) (*Client, error) {
 		store: cfg.Store, originals: cfg.Originals, extractor: cfg.Extractor, reader: cfg.Reader, logger: cfg.Logger,
 	})
 
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	deliveries := cfg.Sender != nil && cfg.Renderer != nil
 	river.AddWorker(workers, &publishWorker{
-		store: cfg.Store, after: cfg.AfterPublish, renders: cfg.Renderer != nil, logger: cfg.Logger,
+		store: cfg.Store, after: cfg.AfterPublish, renders: cfg.Renderer != nil, deliveries: deliveries, dstore: cfg.Store,
+		logger: cfg.Logger,
 	})
 	if cfg.Renderer != nil {
 		river.AddWorker(workers, &renderWorker{renderer: cfg.Renderer, logger: cfg.Logger})
+	}
+	if deliveries {
+		river.AddWorker(workers, &deliverWorker{
+			store: cfg.Store, renderer: cfg.Renderer, sender: cfg.Sender, now: cfg.Now, logger: cfg.Logger,
+		})
 	}
 
 	rc, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
