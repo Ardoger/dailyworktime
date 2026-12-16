@@ -130,4 +130,13 @@ describe('SessionService', () => {
     await expectAsync(out).toBeRejected();
     expect(session.me()).toBeNull();
   });
+
+  it('deletes the cached schedule of the service worker on logout', async () => {
+    const name = 'ngsw:/:data:cache:my-schedule:cache';
+    await caches.open(name);
+    const out = session.logout();
+    http.expectOne('/api/auth/logout').flush(null);
+    await out;
+    expect(await caches.keys()).not.toContain(name);
+  });
 });

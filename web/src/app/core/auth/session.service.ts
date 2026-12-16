@@ -3,6 +3,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { toApiError } from '../api/api-error';
 import { ApiService } from '../api/api.service';
+import { clearScheduleCache } from '../me/schedule-cache';
 
 /** The caller as GET /api/auth/me describes it. */
 interface Me {
@@ -108,6 +109,7 @@ export class SessionService {
       await firstValueFrom(this.api.post<null>('/auth/logout', {}));
     } finally {
       this.state.set(null);
+      await clearScheduleCache();
     }
   }
 
