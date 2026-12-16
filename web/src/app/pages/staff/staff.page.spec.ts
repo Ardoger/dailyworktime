@@ -138,6 +138,25 @@ describe('StaffPage', () => {
     });
   });
 
+  it('keeps the unsaved edits of other rows when one row is saved', async () => {
+    const two: Employee[] = [...employees, { ...employees[0], id: 6, display_name: 'Beto', aliases: [] }];
+    (catalog as unknown as Record<string, ReturnType<typeof signal<Employee[]>>>)['employees'].set(two);
+    fixture = TestBed.createComponent(StaffPage);
+    el = fixture.nativeElement;
+    fixture.detectChanges();
+    await settle();
+    catalog.updateEmployee.and.resolveTo();
+
+    type('input[aria-label="Nombre de Ana"]', 'Ana María');
+    type('input[aria-label="Alias de Beto"]', 'Bet');
+    // Save only Beto: Ana's unsaved name must survive the refresh.
+    el.querySelector<HTMLInputElement>('input[aria-label="Alias de Beto"]')!.closest('tr')!.querySelector('button')!.click();
+    await settle();
+    expect(catalog.updateEmployee).toHaveBeenCalledTimes(1);
+    expect(catalog.updateEmployee).toHaveBeenCalledWith(6, jasmine.objectContaining({ aliases: ['Bet'] }));
+    expect(el.querySelector<HTMLInputElement>('input[aria-label="Nombre de Ana María"]')?.value).toBe('Ana María');
+  });
+
   it('deactivates an employee and shows the server error when it fails', async () => {
     catalog.updateEmployee.and.rejectWith(new ApiError(400, 'Error 400: el nombre es obligatorio'));
     const box = el.querySelector<HTMLInputElement>('input[aria-label="Activo Ana"]')!;
