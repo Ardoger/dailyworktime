@@ -95,6 +95,14 @@ func runServe(ctx context.Context, cfg config.Config, args []string, _ io.Writer
 		})
 		links = tbot
 	}
+	// The Login Widget answers are signed with the bot token: without it
+	// /entrar hides the Telegram button and nobody signs in that way.
+	tgLogin := httpapi.TelegramLogin{
+		BotToken:    cfg.TelegramBotToken,
+		BotUsername: cfg.TelegramBotUsername,
+		MaxAge:      cfg.TelegramLoginMaxAge,
+		Links:       st,
+	}
 	handler := httpapi.NewRouter(httpapi.Deps{
 		Logger:         slog.Default(),
 		DB:             pool,
@@ -107,6 +115,7 @@ func runServe(ctx context.Context, cfg config.Config, args []string, _ io.Writer
 		Storage:        storage,
 		Renders:        renders,
 		Links:          links,
+		Telegram:       tgLogin,
 	})
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,

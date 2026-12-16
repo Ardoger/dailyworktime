@@ -57,6 +57,9 @@ type Deps struct {
 	// Links tells an employee on Telegram that an admin decided on their
 	// link; nil when the bot is off.
 	Links LinkNotifier
+	// Telegram enables the employee sign-in with the Telegram Login Widget
+	// (POST /api/auth/telegram) when it has a bot token and Links.
+	Telegram TelegramLogin
 	// UploadLimit is uploads per hour and admin; 0 uses the default.
 	UploadLimit int
 	// TrustedProxies may set X-Forwarded-For (TRUSTED_PROXY).
@@ -122,6 +125,8 @@ func NewRouter(d Deps) http.Handler {
 			sessions:       &sessions{svc: d.Auth, csrfKey: d.CSRFKey, secure: d.HTTPS, logger: d.Logger},
 			loginByIP:      newLimiter(loginLimit, time.Minute, now),
 			loginByAccount: newLimiter(loginLimit, time.Minute, now),
+			telegram:       d.Telegram,
+			now:            now,
 		}
 	}
 
@@ -157,6 +162,10 @@ func NewRouter(d Deps) http.Handler {
 				r.Post("/auth/login", authAPIs.login)
 				r.Post("/auth/logout", authAPIs.logout)
 				r.Get("/auth/me", authAPIs.me)
+				r.Get("/auth/telegram", authAPIs.telegramConfig)
+				if d.Telegram.enabled() {
+					r.Post("/auth/telegram", authAPIs.telegramLogin)
+				}
 			}
 		})
 		group(api, "/admin", RoleAdmin, func(r chi.Router) {

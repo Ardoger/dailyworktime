@@ -95,9 +95,11 @@ func (s *sessions) load(next http.Handler) http.Handler {
 }
 
 // csrfExempt are the state-changing routes callable without a session token:
-// login has no session yet and is covered by the Origin check and its limit.
+// the logins have no session yet and are covered by the Origin check and
+// their limits.
 var csrfExempt = map[string]bool{
-	http.MethodPost + " /api/auth/login": true,
+	http.MethodPost + " /api/auth/login":    true,
+	http.MethodPost + " /api/auth/telegram": true,
 }
 
 // csrf requires, on every state-changing request that carries a session,

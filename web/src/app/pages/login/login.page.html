@@ -2,8 +2,26 @@
   <section class="card login-card">
     <div class="card-body">
       <h1>Entrar</h1>
-      <p class="text-muted">Acceso de administración.</p>
 
+      <div class="telegram">
+        <h2>Colaboradores</h2>
+        @if (telegramBot()) {
+          <p class="form-hint">Entra con la cuenta de Telegram que vinculaste en el bot.</p>
+          <div #telegramWidget class="telegram-widget" data-testid="telegram-widget"></div>
+          @if (telegramBusy()) {
+            <p class="form-hint" role="status">Entrando…</p>
+          }
+          @if (telegramError()) {
+            <div class="alert alert-danger" role="alert">{{ telegramError() }}</div>
+          }
+        } @else if (telegramBot() === '') {
+          <p class="form-hint">El acceso con Telegram no está disponible por ahora.</p>
+        }
+      </div>
+
+      <hr class="separator" />
+
+      <h2>Administración</h2>
       @if (error()) {
         <div class="alert alert-danger" role="alert">{{ error() }}</div>
       }
@@ -28,15 +46,6 @@
           {{ busy() ? 'Entrando…' : 'Entrar' }}
         </button>
       </form>
-
-      <hr class="separator" />
-
-      <div class="telegram">
-        <button type="button" class="btn btn-outline-primary" disabled>
-          <i class="simple-icon-paper-plane" aria-hidden="true"></i> Entrar con Telegram
-        </button>
-        <p class="form-hint">Próximamente: acceso de colaboradores con Telegram.</p>
-      </div>
     </div>
   </section>
 </div>

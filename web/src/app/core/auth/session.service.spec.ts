@@ -63,6 +63,35 @@ describe('SessionService', () => {
     expect(session.me()).toBeUndefined();
   });
 
+  it('asks the server for the bot of the Telegram widget and hides it on failure', async () => {
+    const p = session.telegramBot();
+    http.expectOne('/api/auth/telegram').flush({ botUsername: 'dwt_horarios_bot' });
+    expect(await p).toBe('dwt_horarios_bot');
+
+    const failed = session.telegramBot();
+    http.expectOne('/api/auth/telegram').error(new ProgressEvent('error'));
+    expect(await failed).toBe('');
+  });
+
+  it('posts the Telegram widget answer unchanged and keeps the employee', async () => {
+    const answer = { id: 555, first_name: 'Lola', auth_date: 1797336000, hash: 'ab12' };
+    const p = session.loginTelegram(answer);
+    const req = http.expectOne('/api/auth/telegram');
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual(answer);
+    req.flush({ role: 'employee', id: 7 });
+    expect((await p).role).toBe('employee');
+    expect(session.me()?.role).toBe('employee');
+    expect(session.isAdmin()).toBeFalse();
+  });
+
+  it('rejects a Telegram answer without an approved link with an ApiError 403', async () => {
+    const p = session.loginTelegram({ id: 1, hash: '00' });
+    http.expectOne('/api/auth/telegram').flush({ error: 'no vinculada' }, { status: 403, statusText: 'Forbidden' });
+    await expectAsync(p).toBeRejectedWith(jasmine.objectContaining({ status: 403 }));
+    expect(session.me()).toBeUndefined();
+  });
+
   it('logs out on the server and forgets the user even if the call fails', async () => {
     const p = session.login('ana@example.org', 'una clave muy larga');
     http.expectOne('/api/auth/login').flush(admin);

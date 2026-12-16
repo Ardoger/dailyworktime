@@ -673,7 +673,8 @@ func TestEveryRouteEnforcesItsRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	public := []string{"GET /api/health", "POST /api/auth/login", "POST /api/auth/logout", "GET /api/auth/me"}
+	public := []string{"GET /api/health", "POST /api/auth/login", "POST /api/auth/logout", "GET /api/auth/me",
+		"GET /api/auth/telegram", "POST /api/auth/telegram"}
 
 	type route struct{ method, pattern string }
 	var routes []route

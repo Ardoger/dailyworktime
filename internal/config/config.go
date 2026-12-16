@@ -9,7 +9,9 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"regexp"
 	"strings"
+	"time"
 )
 
 const (
@@ -24,9 +26,15 @@ const (
 	TextReaderOCR    = "ocr"
 	TextReaderClaude = "claude"
 
+	// DefaultTelegramLoginMaxAge is TELEGRAM_LOGIN_MAX_AGE when unset.
+	DefaultTelegramLoginMaxAge = 24 * time.Hour
+
 	minSessionSecretLen = 32
 	redacted            = "[redacted]"
 )
+
+// botUsername is a Telegram bot name without the @.
+var botUsername = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{4,31}$`)
 
 // Config holds every variable of the .env. Business rules live in the
 // database, not here.
@@ -44,12 +52,18 @@ type Config struct {
 	AnthropicAPIKey    string
 	ClaudeModel        string
 	TelegramBotToken   string
-	SMTPHost           string
-	SMTPPort           int
-	SMTPUser           string
-	SMTPPassword       string
-	SMTPFrom           string
-	ChromiumPath       string
+	// TelegramBotUsername is the public @name of the bot (without @) the
+	// Telegram Login Widget of /entrar shows; it is not a secret.
+	TelegramBotUsername string
+	// TelegramLoginMaxAge is how old a widget answer may be
+	// (TELEGRAM_LOGIN_MAX_AGE, a Go duration; one day by default).
+	TelegramLoginMaxAge time.Duration
+	SMTPHost            string
+	SMTPPort            int
+	SMTPUser            string
+	SMTPPassword        string
+	SMTPFrom            string
+	ChromiumPath        string
 	// ChromiumNoSandbox starts Chromium with --no-sandbox. Only the Docker
 	// image sets it (CHROMIUM_NO_SANDBOX=true): Docker's default seccomp
 	// profile blocks the user namespaces Chromium's sandbox needs.
@@ -63,7 +77,7 @@ type Config struct {
 var Keys = []string{
 	"DATABASE_URL", "MIGRATE_DATABASE_URL", "HTTP_ADDR", "PUBLIC_URL", "STORAGE_DIR", "SESSION_SECRET",
 	"TEXT_READER", "TESSERACT_PATH", "ANTHROPIC_API_KEY", "CLAUDE_MODEL", "TELEGRAM_BOT_TOKEN",
-	"SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM", "CHROMIUM_PATH", "TRUSTED_PROXY",
+	"TELEGRAM_BOT_USERNAME", "TELEGRAM_LOGIN_MAX_AGE", "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM", "CHROMIUM_PATH", "TRUSTED_PROXY",
 	"CHROMIUM_NO_SANDBOX",
 }
 
@@ -108,6 +122,15 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 	c.SMTPPort = port
 	if c.ChromiumNoSandbox, err = strconv.ParseBool(get("CHROMIUM_NO_SANDBOX", "false")); err != nil {
 		errs = append(errs, errors.New("CHROMIUM_NO_SANDBOX must be true or false"))
+	}
+	// The @ is optional: BotFather shows the name with it.
+	c.TelegramBotUsername = strings.TrimPrefix(get("TELEGRAM_BOT_USERNAME", ""), "@")
+	c.TelegramLoginMaxAge, err =time.ParseDuration(get("TELEGRAM_LOGIN_MAX_AGE", DefaultTelegramLoginMaxAge.String()))
+	if err != nil || c.TelegramLoginMaxAge < time.Minute || c.TelegramLoginMaxAge > 7*24*time.Hour {
+		errs = append(errs, errors.New("TELEGRAM_LOGIN_MAX_AGE must be a duration between 1m and 168h, such as 24h"))
+	}
+	if c.TelegramBotUsername != "" && !botUsername.MatchString(c.TelegramBotUsername) {
+		errs = append(errs, errors.New("TELEGRAM_BOT_USERNAME must be the bot's name without @ (5-32 letters, digits or _)"))
 	}
 	if c.TextReader != TextReaderOCR && c.TextReader != TextReaderClaude {
 		errs = append(errs, errors.New("TEXT_READER must be ocr or claude"))
@@ -201,6 +224,8 @@ func (c Config) LogValue() slog.Value {
 		slog.String("ANTHROPIC_API_KEY", redact(c.AnthropicAPIKey)),
 		slog.String("CLAUDE_MODEL", c.ClaudeModel),
 		slog.String("TELEGRAM_BOT_TOKEN", redact(c.TelegramBotToken)),
+		slog.String("TELEGRAM_BOT_USERNAME", c.TelegramBotUsername),
+		slog.Duration("TELEGRAM_LOGIN_MAX_AGE", c.TelegramLoginMaxAge),
 		slog.String("SMTP_HOST", c.SMTPHost),
 		slog.Int("SMTP_PORT", c.SMTPPort),
 		slog.String("SMTP_USER", c.SMTPUser),
