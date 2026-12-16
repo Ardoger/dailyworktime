@@ -119,7 +119,9 @@ func errorCode(t *testing.T, rec *httptest.ResponseRecorder) string {
 }
 
 // newPhrase is a valid new password, built so no literal sits in the source.
-func newPhrase() string { return strings.Join([]string{"nueva", "frase", "bastante", "larga", "9"}, " ") }
+func newPhrase() string {
+	return strings.Join([]string{"nueva", "frase", "bastante", "larga", "9"}, " ")
+}
 
 func TestRecoverAnswersAlikeWhetherTheAdminExists(t *testing.T) {
 	env := newRecoveryEnv(t, true)
