@@ -239,12 +239,16 @@ func TestExtractWorker(t *testing.T) {
 			t.Errorf("stored %+v, want the OCR warning", f.completed)
 		}
 
-		// Without a grid the OCR has nothing to crop: nothing readable.
+		// Without a grid the OCR has nothing to crop: the upload waits in
+		// review with a warning, not failed.
 		f = &fakeUploads{}
 		gr = &fakeGridReader{res: res}
 		w = newWorker(t, f, noTable, gr)
-		if err := w.Work(ctx, extractJob(1)); err == nil || gr.calls != 0 {
-			t.Errorf("Work = %v after %d reads, want a failure without reading", err, gr.calls)
+		if err := w.Work(ctx, extractJob(1)); err != nil || gr.calls != 0 {
+			t.Errorf("Work = %v after %d reads, want review without reading", err, gr.calls)
+		}
+		if f.completed == nil || f.msg != "" || !slices.Contains(f.completed.Warnings, msgNothingRead) {
+			t.Errorf("stored %+v, failed %q, want the manual-capture warning", f.completed, f.msg)
 		}
 	})
 
