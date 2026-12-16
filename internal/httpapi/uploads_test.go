@@ -459,4 +459,17 @@ func TestUploadImageIsServedToAdminsWithItsType(t *testing.T) {
 		t.Errorf("body differs from the uploaded image")
 	}
 	env.want(env.admin(http.MethodGet, uploadsPath+"/999999/image", ""), http.StatusNotFound)
+
+	// An employee session is signed in but not an admin: 403, never the image.
+	emp, _, err := env.svc.CreateSession(context.Background(), store.SubjectEmployee, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := env.call(http.MethodGet, path, emp, "")
+	if got.Code != http.StatusForbidden {
+		t.Errorf("image with an employee session = %d, want 403", got.Code)
+	}
+	if bytes.Contains(got.Body.Bytes(), data) {
+		t.Errorf("the 403 carries the image")
+	}
 }
