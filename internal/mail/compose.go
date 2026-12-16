@@ -48,3 +48,41 @@ func ScheduleMessage(to, name string, week time.Time, png []byte) (Message, erro
 		Image:      png,
 	}, nil
 }
+
+const (
+	resetSubject    = "Restablecer tu contraseña de Horarios"
+	resetTextFormat = "Hola,\n\nPediste restablecer tu contraseña de administración de Horarios. Abre este enlace " +
+		"para elegir una nueva:\n\n%s\n\nEl enlace sirve una sola vez y vence en %d minutos. Si no lo pediste, " +
+		"ignora este correo: tu contraseña no cambia.\n"
+)
+
+var resetHTML = template.Must(template.New("reset").Parse(`<!doctype html>
+<html lang="es">
+<body>
+<p>Hola,</p>
+<p>Pediste restablecer tu contraseña de administración de Horarios. Abre este enlace para elegir una nueva:</p>
+<p><a href="{{.Link}}">Restablecer la contraseña</a></p>
+<p>El enlace sirve una sola vez y vence en {{.Minutes}} minutos. Si no lo pediste, ignora este correo: tu contraseña no cambia.</p>
+</body>
+</html>
+`))
+
+// ResetMessage is the password recovery e-mail of an admin: Spanish text and
+// HTML with the one-use link, valid for validity. It carries no image.
+func ResetMessage(to, link string, validity time.Duration) (Message, error) {
+	minutes := int(validity.Minutes())
+	var h bytes.Buffer
+	data := struct {
+		Link    string
+		Minutes int
+	}{link, minutes}
+	if err := resetHTML.Execute(&h, data); err != nil {
+		return Message{}, fmt.Errorf("mail: render body: %w", err)
+	}
+	return Message{
+		To:      to,
+		Subject: resetSubject,
+		Text:    fmt.Sprintf(resetTextFormat, link, minutes),
+		HTML:    h.String(),
+	}, nil
+}

@@ -50,7 +50,7 @@ func securityHeaders(https bool) func(http.Handler) http.Handler {
 			h.Set("Content-Security-Policy", strings.ReplaceAll(cspTemplate, "%N", nonce))
 			h.Set("X-Content-Type-Options", "nosniff")
 			h.Set("X-Frame-Options", "DENY")
-			h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+			h.Set("Referrer-Policy", referrerPolicy(r.URL.Path))
 			h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
 			// same-origin-allow-popups instead of same-origin: the Telegram
 			// widget's iframe opens the oauth.telegram.org popup and needs it
@@ -64,6 +64,19 @@ func securityHeaders(https bool) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// resetPage is the SPA page that opens the e-mailed recovery link; its URL
+// carries the token.
+const resetPage = "/restablecer"
+
+// referrerPolicy is strict-origin-when-cross-origin except on the recovery
+// page, which sends no referrer at all so its token never leaves in one.
+func referrerPolicy(path string) string {
+	if path == resetPage || strings.HasPrefix(path, resetPage+"/") {
+		return "no-referrer"
+	}
+	return "strict-origin-when-cross-origin"
 }
 
 // noStore keeps API responses out of every cache; a handler may set a

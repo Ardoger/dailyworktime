@@ -85,6 +85,36 @@ func TestBuildEmbedsAndAttachesImage(t *testing.T) {
 	}
 }
 
+func TestResetMessageHasLinkAndNoImage(t *testing.T) {
+	link := "https://dwt.example/restablecer?token=abc_DEF-123"
+	msg, err := ResetMessage("ana@example.org", link, 30*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(msg.Text, link) || !strings.Contains(msg.HTML, `href="`+link+`"`) {
+		t.Errorf("link missing: text %q html %q", msg.Text, msg.HTML)
+	}
+	if !strings.Contains(msg.Text, "30 minutos") || msg.Image != nil {
+		t.Errorf("text %q, image %v", msg.Text, msg.Image)
+	}
+	c, err := New(Config{Host: "smtp.example.org", Port: 587, From: "horarios@example.org"}, quiet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := c.build(msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if _, err := m.WriteTo(&buf); err != nil {
+		t.Fatal(err)
+	}
+	if raw := strings.ToLower(buf.String()); strings.Contains(raw, "content-disposition: attachment") ||
+		!strings.Contains(raw, "text/html") {
+		t.Errorf("reset message MIME:\n%s", buf.String())
+	}
+}
+
 func TestCleanHidesPassword(t *testing.T) {
 	pw := strings.Repeat("ab", 6) + "-xyz"
 	c := &Client{cfg: Config{Password: pw}}

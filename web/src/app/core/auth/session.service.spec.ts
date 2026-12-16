@@ -46,6 +46,28 @@ describe('SessionService', () => {
     expect(session.me()).toBeUndefined();
   });
 
+  it('asks for a recovery link with only the email', async () => {
+    const p = session.recoverPassword('ana@example.org');
+    const req = http.expectOne('/api/auth/recover');
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual({ email: 'ana@example.org' });
+    req.flush({ message: 'ok' });
+    await expectAsync(p).toBeResolved();
+  });
+
+  it('resets the password with the link token and forgets the local session', async () => {
+    const load = session.load();
+    http.expectOne('/api/auth/me').flush(admin);
+    await load;
+    const p = session.resetPassword('tok', 'una clave nueva y larga');
+    const req = http.expectOne('/api/auth/reset');
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual({ token: 'tok', password: 'una clave nueva y larga' });
+    req.flush({ message: 'ok' });
+    await p;
+    expect(session.me()).toBeNull();
+  });
+
   it('logs in with the email and password and keeps the user', async () => {
     const p = session.login('ana@example.org', 'una clave muy larga');
     const req = http.expectOne('/api/auth/login');

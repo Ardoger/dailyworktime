@@ -129,6 +129,12 @@ describe('LoginPage', () => {
     expect(el.querySelector<HTMLInputElement>('#login-password')?.type).toBe('password');
   });
 
+  it('links to the password recovery', () => {
+    const link = el.querySelector<HTMLAnchorElement>('[data-testid="recover-link"]');
+    expect(link?.getAttribute('href')).toBe('/recuperar');
+    expect(link?.textContent).toContain('¿Olvidaste tu contraseña?');
+  });
+
   it('asks for both fields before calling the server', async () => {
     await submit();
     expect(login).not.toHaveBeenCalled();

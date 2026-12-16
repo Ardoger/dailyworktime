@@ -1,0 +1,52 @@
+<div class="login">
+  <section class="card login-card">
+    <div class="card-body">
+      <h1>Nueva contraseña</h1>
+
+      @if (done()) {
+        <div class="alert alert-success" role="status">
+          Contraseña actualizada. Cerramos todas las sesiones abiertas; entra con la contraseña nueva.
+        </div>
+        <p class="back"><a routerLink="/entrar">Ir a entrar</a></p>
+      } @else if (linkInvalid()) {
+        <div class="alert alert-danger" role="alert">
+          El enlace no es válido o ya venció. Cada enlace sirve una sola vez y dura 30 minutos.
+        </div>
+        <p class="back"><a routerLink="/recuperar">Pedir un enlace nuevo</a></p>
+      } @else {
+        <p class="form-hint">Elige una contraseña de al menos {{ minLength }} caracteres que no uses en otro sitio.</p>
+        @if (error()) {
+          <div class="alert alert-danger" role="alert">{{ error() }}</div>
+        }
+        <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
+          <div class="form-field">
+            <label for="reset-password">Contraseña nueva</label>
+            <input
+              id="reset-password"
+              class="input"
+              type="password"
+              formControlName="password"
+              autocomplete="new-password"
+              required
+            />
+          </div>
+          <div class="form-field">
+            <label for="reset-confirm">Repite la contraseña</label>
+            <input
+              id="reset-confirm"
+              class="input"
+              type="password"
+              formControlName="confirm"
+              autocomplete="new-password"
+              required
+            />
+          </div>
+          <button type="submit" class="btn btn-primary submit" [disabled]="busy()">
+            {{ busy() ? 'Guardando…' : 'Guardar contraseña' }}
+          </button>
+        </form>
+        <p class="back"><a routerLink="/entrar">Volver a entrar</a></p>
+      }
+    </div>
+  </section>
+</div>

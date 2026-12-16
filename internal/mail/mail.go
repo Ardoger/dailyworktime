@@ -29,7 +29,7 @@ const (
 )
 
 // Message is one e-mail with the schedule PNG both embedded in the HTML body
-// (cid:ImageName) and attached.
+// (cid:ImageName) and attached. Without Image it is text and HTML only.
 type Message struct {
 	To     string
 	ToName string
@@ -144,6 +144,9 @@ func (c *Client) build(msg Message) (*gomail.Msg, error) {
 	m.Subject(msg.Subject)
 	m.SetBodyString(gomail.TypeTextPlain, msg.Text)
 	m.AddAlternativeString(gomail.TypeTextHTML, msg.HTML)
+	if len(msg.Image) == 0 {
+		return m, nil // a message without a schedule (password recovery)
+	}
 	if err := m.EmbedReader(msg.ImageName, bytes.NewReader(msg.Image)); err != nil {
 		return nil, fmt.Errorf("mail: embed image: %w", err)
 	}

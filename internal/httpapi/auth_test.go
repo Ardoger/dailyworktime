@@ -667,14 +667,14 @@ var routeParam = regexp.MustCompile(`\{[^}]+\}`)
 // /api/admin and /api/me answer 401 without a session and 403 with a session
 // of the other role; public routes are an explicit list.
 func TestEveryRouteEnforcesItsRole(t *testing.T) {
-	env := newAuthEnv(t, true, nil, nil)
+	env := newAuthEnv(t, true, nil, func(d *Deps) { d.Recovery = auth.NewRecovery(auth.RecoveryConfig{}) })
 	adminTok := env.login()
 	empTok, _, err := env.svc.CreateSession(context.Background(), store.SubjectEmployee, 7)
 	if err != nil {
 		t.Fatal(err)
 	}
 	public := []string{"GET /api/health", "POST /api/auth/login", "POST /api/auth/logout", "GET /api/auth/me",
-		"GET /api/auth/telegram", "POST /api/auth/telegram"}
+		"GET /api/auth/telegram", "POST /api/auth/telegram", "POST /api/auth/recover", "POST /api/auth/reset"}
 
 	type route struct{ method, pattern string }
 	var routes []route

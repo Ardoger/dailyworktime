@@ -1,0 +1,32 @@
+<div class="login">
+  <section class="card login-card">
+    <div class="card-body">
+      <h1>Recuperar contraseña</h1>
+
+      @if (sent()) {
+        <div class="alert alert-success" role="status">
+          Si la cuenta existe, enviamos un enlace para restablecer la contraseña. Revisa tu correo: el enlace sirve una
+          sola vez y vence en 30 minutos.
+        </div>
+      } @else {
+        <p class="form-hint">
+          Escribe el correo de tu cuenta de administración y te enviaremos un enlace para elegir una contraseña nueva.
+        </p>
+        @if (error()) {
+          <div class="alert alert-danger" role="alert">{{ error() }}</div>
+        }
+        <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
+          <div class="form-field">
+            <label for="recover-email">Correo</label>
+            <input id="recover-email" class="input" type="email" formControlName="email" autocomplete="username" required />
+          </div>
+          <button type="submit" class="btn btn-primary submit" [disabled]="busy()">
+            {{ busy() ? 'Enviando…' : 'Enviar enlace' }}
+          </button>
+        </form>
+      }
+
+      <p class="back"><a routerLink="/entrar">Volver a entrar</a></p>
+    </div>
+  </section>
+</div>

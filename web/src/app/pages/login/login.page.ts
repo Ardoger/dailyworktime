@@ -11,7 +11,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 
 import { toApiError } from '../../core/api/api-error';
 import { SessionService, TelegramAuthData } from '../../core/auth/session.service';
@@ -38,7 +38,7 @@ function safeReturn(url: string, home: string): string {
 /** /entrar: employees sign in with the Telegram Login Widget, admins with email and password; each lands on its home. */
 @Component({
   selector: 'app-login-page',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, RouterLink],
   templateUrl: './login.page.html',
   styleUrl: './login.page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

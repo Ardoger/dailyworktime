@@ -57,6 +57,9 @@ type Deps struct {
 	// Links tells an employee on Telegram that an admin decided on their
 	// link; nil when the bot is off.
 	Links LinkNotifier
+	// Recovery enables the admin password recovery by e-mail
+	// (POST /api/auth/recover and /api/auth/reset); nil leaves it off.
+	Recovery *auth.Recovery
 	// Telegram enables the employee sign-in with the Telegram Login Widget
 	// (POST /api/auth/telegram) when it has a bot token and Links.
 	Telegram TelegramLogin
@@ -128,6 +131,12 @@ func NewRouter(d Deps) http.Handler {
 			telegram:       d.Telegram,
 			now:            now,
 		}
+		if d.Recovery != nil {
+			authAPIs.recovery = d.Recovery
+			authAPIs.recoverByIP = newLimiter(loginLimit, time.Minute, now)
+			authAPIs.recoverByAccount = newLimiter(loginLimit, time.Minute, now)
+			authAPIs.resetByIP = newLimiter(loginLimit, time.Minute, now)
+		}
 	}
 
 	r := chi.NewRouter()
@@ -165,6 +174,10 @@ func NewRouter(d Deps) http.Handler {
 				r.Get("/auth/telegram", authAPIs.telegramConfig)
 				if d.Telegram.enabled() {
 					r.Post("/auth/telegram", authAPIs.telegramLogin)
+				}
+				if authAPIs.recovery != nil {
+					r.Post("/auth/recover", authAPIs.recoverPassword)
+					r.Post("/auth/reset", authAPIs.resetPassword)
 				}
 			}
 		})

@@ -14,6 +14,18 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/login/login.page').then((m) => m.LoginPage),
   },
   {
+    path: 'recuperar',
+    title: 'Recuperar contraseña · Horarios',
+    data: { bare: true },
+    loadComponent: () => import('./pages/recover/recover.page').then((m) => m.RecoverPage),
+  },
+  {
+    path: 'restablecer',
+    title: 'Nueva contraseña · Horarios',
+    data: { bare: true },
+    loadComponent: () => import('./pages/reset/reset.page').then((m) => m.ResetPage),
+  },
+  {
     path: 'mi-horario',
     title: 'Mi horario · Horarios',
     data: { bare: true },
