@@ -128,6 +128,7 @@ func NewRouter(d Deps) http.Handler {
 			sessions:       &sessions{svc: d.Auth, csrfKey: d.CSRFKey, secure: d.HTTPS, logger: d.Logger},
 			loginByIP:      newLimiter(loginLimit, time.Minute, now),
 			loginByAccount: newLimiter(loginLimit, time.Minute, now),
+			loginFails:     newBackoff(loginLimit, now),
 			telegram:       d.Telegram,
 			now:            now,
 		}
@@ -136,6 +137,8 @@ func NewRouter(d Deps) http.Handler {
 			authAPIs.recoverByIP = newLimiter(loginLimit, time.Minute, now)
 			authAPIs.recoverByAccount = newLimiter(loginLimit, time.Minute, now)
 			authAPIs.resetByIP = newLimiter(loginLimit, time.Minute, now)
+			authAPIs.recoverFails = newBackoff(loginLimit, now)
+			authAPIs.resetFails = newBackoff(loginLimit, now)
 		}
 	}
 

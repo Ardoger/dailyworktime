@@ -65,6 +65,9 @@ func (a *authAPI) telegramConfig(w http.ResponseWriter, _ *http.Request) {
 // refusals of verified users are audited.
 func (a *authAPI) telegramLogin(w http.ResponseWriter, r *http.Request) {
 	ip := clientIPFrom(r)
+	if a.waiting(w, r, a.loginFails, "telegram login", ipKey(ip)) {
+		return
+	}
 	if ok, retry := a.loginByIP.allow(ip); !ok {
 		a.logger.WarnContext(r.Context(), "telegram login rate limit by IP", "ip", ip)
 		tooManyRequests(w, retry)
@@ -82,10 +85,15 @@ func (a *authAPI) telegramLogin(w http.ResponseWriter, r *http.Request) {
 	user, err := auth.VerifyTelegramLogin(a.telegram.BotToken, fields, now, maxAge)
 	if err != nil {
 		a.logger.InfoContext(r.Context(), "telegram login rejected", "ip", ip, "reason", err)
+		a.loginFails.fail(ipKey(ip))
 		writeError(w, http.StatusUnauthorized, msgTelegramFailed)
 		return
 	}
-	if ok, retry := a.loginByAccount.allow("telegram:" + strconv.FormatInt(user.ID, 10)); !ok {
+	account := "telegram:" + strconv.FormatInt(user.ID, 10)
+	if a.waiting(w, r, a.loginFails, "telegram login", account) {
+		return
+	}
+	if ok, retry := a.loginByAccount.allow(account); !ok {
 		a.logger.WarnContext(r.Context(), "telegram login rate limit by account", "ip", ip)
 		tooManyRequests(w, retry)
 		return
@@ -95,6 +103,7 @@ func (a *authAPI) telegramLogin(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil && link.Status == store.LinkApproved:
 	case err == nil || errors.Is(err, store.ErrNotFound):
+		a.loginFails.failAll(ipKey(ip), account)
 		a.audit(r, store.AuditEntry{Action: "employee.login_denied", Target: "telegram_user:" + strconv.FormatInt(user.ID, 10),
 			Detail: map[string]any{"via": "telegram", "ip": ip, "reason": "no approved link"}})
 		writeError(w, http.StatusForbidden, msgTelegramNotLinked)
@@ -106,6 +115,7 @@ func (a *authAPI) telegramLogin(w http.ResponseWriter, r *http.Request) {
 
 	token, sess, err := a.svc.CreateEmployeeSession(r.Context(), link.EmployeeID)
 	if errors.Is(err, auth.ErrEmployeeInactive) {
+		a.loginFails.failAll(ipKey(ip), account)
 		a.audit(r, store.AuditEntry{Action: "employee.login_denied", Target: employeeTarget(link.EmployeeID),
 			Detail: map[string]any{"via": "telegram", "ip": ip, "telegram_user_id": user.ID, "reason": "inactive employee"}})
 		writeError(w, http.StatusForbidden, msgTelegramNotLinked)
@@ -115,6 +125,7 @@ func (a *authAPI) telegramLogin(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w, r, err)
 		return
 	}
+	a.loginFails.resetAll(ipKey(ip), account)
 	// Rotation: whatever session the browser had is closed; the new token
 	// replaces it.
 	if prev, ok := sessionFrom(r); ok {

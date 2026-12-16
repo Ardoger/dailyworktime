@@ -64,9 +64,14 @@ func accountKey(email string) string {
 
 // recoverPassword answers the same 200 for any address: the lookup and the
 // e-mail run in the background, so neither the body nor the time tells
-// whether the admin exists. Requests are limited per IP and per address.
+// whether the admin exists. Requests are limited per IP and per address,
+// and requests in a row make both wait longer: nothing tells a real request
+// from an attack, so every request counts.
 func (a *authAPI) recoverPassword(w http.ResponseWriter, r *http.Request) {
 	ip := clientIPFrom(r)
+	if a.waiting(w, r, a.recoverFails, "recover", ipKey(ip)) {
+		return
+	}
 	if ok, retry := a.recoverByIP.allow(ip); !ok {
 		a.logger.WarnContext(r.Context(), "recover rate limit by IP", "ip", ip)
 		tooManyRequests(w, retry)
@@ -76,11 +81,16 @@ func (a *authAPI) recoverPassword(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONLimit(w, r, &req, recoverMaxBody) {
 		return
 	}
+	account := "account:" + accountKey(req.Email)
+	if a.waiting(w, r, a.recoverFails, "recover", account) {
+		return
+	}
 	if ok, retry := a.recoverByAccount.allow(accountKey(req.Email)); !ok {
 		a.logger.WarnContext(r.Context(), "recover rate limit by account", "ip", ip)
 		tooManyRequests(w, retry)
 		return
 	}
+	a.recoverFails.failAll(ipKey(ip), account)
 	a.logger.InfoContext(r.Context(), "password recovery requested", "ip", ip)
 	a.recovery.Start(r.Context(), req.Email)
 	writeJSON(w, http.StatusOK, messageBody{Message: msgRecoverSent})
@@ -88,8 +98,12 @@ func (a *authAPI) recoverPassword(w http.ResponseWriter, r *http.Request) {
 
 // resetPassword sets a new admin password with a recovery link. On success
 // every session of the admin is closed, the caller's cookies included.
+// Invalid links in a row make the IP wait longer.
 func (a *authAPI) resetPassword(w http.ResponseWriter, r *http.Request) {
 	ip := clientIPFrom(r)
+	if a.waiting(w, r, a.resetFails, "reset", ipKey(ip)) {
+		return
+	}
 	if ok, retry := a.resetByIP.allow(ip); !ok {
 		a.logger.WarnContext(r.Context(), "reset rate limit by IP", "ip", ip)
 		tooManyRequests(w, retry)
@@ -102,6 +116,7 @@ func (a *authAPI) resetPassword(w http.ResponseWriter, r *http.Request) {
 	admin, err := a.recovery.Reset(r.Context(), req.Token, req.Password, map[string]any{"via": "email", "ip": ip})
 	switch {
 	case errors.Is(err, auth.ErrResetLinkInvalid):
+		a.resetFails.fail(ipKey(ip))
 		a.logger.InfoContext(r.Context(), "password reset with an invalid link", "ip", ip)
 		writeCodedError(w, http.StatusBadRequest, codeLinkInvalid, msgLinkInvalid)
 		return
@@ -121,6 +136,7 @@ func (a *authAPI) resetPassword(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w, r, err)
 		return
 	}
+	a.resetFails.reset(ipKey(ip))
 	a.clearCookies(w)
 	a.logger.InfoContext(r.Context(), "admin password reset by link", "admin_id", admin.ID, "ip", ip)
 	writeJSON(w, http.StatusOK, messageBody{Message: msgResetDone})
