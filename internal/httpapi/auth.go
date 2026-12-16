@@ -17,14 +17,35 @@ type authAPI struct {
 	*sessions
 	loginByIP      *limiter
 	loginByAccount *limiter
-	telegram       TelegramLogin
-	now            func() time.Time
+	// loginFails makes an IP or an account wait longer after failed
+	// sign-ins in a row, admin and Telegram alike.
+	loginFails *backoff
+	telegram   TelegramLogin
+	now        func() time.Time
 
 	// recovery is nil when the password recovery routes are off.
 	recovery         *auth.Recovery
 	recoverByIP      *limiter
 	recoverByAccount *limiter
 	resetByIP        *limiter
+	// recoverFails counts recovery requests in a row per IP and address;
+	// resetFails counts invalid reset links in a row per IP.
+	recoverFails *backoff
+	resetFails   *backoff
+}
+
+func ipKey(ip string) string { return "ip:" + ip }
+
+// waiting answers 429 when one of keys must still wait after failures in
+// a row; the wait never depends on whether an account exists.
+func (a *authAPI) waiting(w http.ResponseWriter, r *http.Request, b *backoff, what string, keys ...string) bool {
+	retry := b.waitAny(keys...)
+	if retry <= 0 {
+		return false
+	}
+	a.logger.WarnContext(r.Context(), what+" wait after failures in a row", "ip", clientIPFrom(r), "wait", retry)
+	tooManyRequests(w, retry)
+	return true
 }
 
 type loginRequest struct {
@@ -43,10 +64,14 @@ type meResponse struct {
 
 // login answers the same 401 for an unknown email and a wrong password; the
 // service spends the same hashing work on both. Attempts are limited per IP
-// and per account. A session the caller already had is closed: login always
+// and per account, and failures in a row make both wait longer until a
+// correct login. A session the caller already had is closed: login always
 // starts a new token.
 func (a *authAPI) login(w http.ResponseWriter, r *http.Request) {
 	ip := clientIPFrom(r)
+	if a.waiting(w, r, a.loginFails, "login", ipKey(ip)) {
+		return
+	}
 	if ok, retry := a.loginByIP.allow(ip); !ok {
 		a.logger.WarnContext(r.Context(), "login rate limit by IP", "ip", ip)
 		tooManyRequests(w, retry)
@@ -54,6 +79,10 @@ func (a *authAPI) login(w http.ResponseWriter, r *http.Request) {
 	}
 	var req loginRequest
 	if !decodeJSONLimit(w, r, &req, loginMaxBody) {
+		return
+	}
+	account := "account:" + accountKey(req.Email)
+	if a.waiting(w, r, a.loginFails, "login", account) {
 		return
 	}
 	if ok, retry := a.loginByAccount.allow(accountKey(req.Email)); !ok {
@@ -64,6 +93,7 @@ func (a *authAPI) login(w http.ResponseWriter, r *http.Request) {
 
 	token, sess, admin, err := a.svc.Login(r.Context(), req.Email, req.Password)
 	if errors.Is(err, auth.ErrInvalidCredentials) {
+		a.loginFails.failAll(ipKey(ip), account)
 		if err != auth.ErrInvalidCredentials { // joined with an internal cause (a corrupt stored hash)
 			a.logger.WarnContext(r.Context(), "login failed with an internal cause", "ip", ip, "error", err)
 		} else {
@@ -76,6 +106,7 @@ func (a *authAPI) login(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w, r, err)
 		return
 	}
+	a.loginFails.resetAll(ipKey(ip), account)
 	if prev, ok := sessionFrom(r); ok {
 		if err := a.svc.Revoke(r.Context(), prev.ID); err != nil {
 			a.logger.WarnContext(r.Context(), "revoke previous session", "error", err)

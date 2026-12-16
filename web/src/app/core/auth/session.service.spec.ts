@@ -85,14 +85,18 @@ describe('SessionService', () => {
     expect(session.me()).toBeUndefined();
   });
 
-  it('asks the server for the bot of the Telegram widget and hides it on failure', async () => {
+  it('asks the server for the bot of the Telegram sign-in and hides it on failure', async () => {
     const p = session.telegramBot();
-    http.expectOne('/api/auth/telegram').flush({ botUsername: 'dwt_horarios_bot' });
-    expect(await p).toBe('dwt_horarios_bot');
+    http.expectOne('/api/auth/telegram').flush({ botUsername: 'dwt_horarios_bot', botId: 4242 });
+    expect(await p).toEqual({ username: 'dwt_horarios_bot', id: 4242 });
+
+    const off = session.telegramBot();
+    http.expectOne('/api/auth/telegram').flush({ botUsername: '' });
+    expect(await off).toBeNull();
 
     const failed = session.telegramBot();
     http.expectOne('/api/auth/telegram').error(new ProgressEvent('error'));
-    expect(await failed).toBe('');
+    expect(await failed).toBeNull();
   });
 
   it('posts the Telegram widget answer unchanged and keeps the employee', async () => {
@@ -125,5 +129,14 @@ describe('SessionService', () => {
     req.flush(null, { status: 500, statusText: 'Error' });
     await expectAsync(out).toBeRejected();
     expect(session.me()).toBeNull();
+  });
+
+  it('deletes the cached schedule of the service worker on logout', async () => {
+    const name = 'ngsw:/:data:cache:my-schedule:cache';
+    await caches.open(name);
+    const out = session.logout();
+    http.expectOne('/api/auth/logout').flush(null);
+    await out;
+    expect(await caches.keys()).not.toContain(name);
   });
 });

@@ -113,6 +113,21 @@ func TestInvalidValues(t *testing.T) {
 	}
 }
 
+func TestSMTPNeedsPublicURL(t *testing.T) {
+	_, err := config.FromLookup(lookup(map[string]string{"SMTP_HOST": "smtp.example.org"}))
+	if err == nil || !strings.Contains(err.Error(), "PUBLIC_URL is required when SMTP_HOST is set") {
+		t.Errorf("SMTP_HOST without PUBLIC_URL: %v", err)
+	}
+	if _, err := config.FromLookup(lookup(map[string]string{
+		"SMTP_HOST": "smtp.example.org", "PUBLIC_URL": "https://dwt.example.org",
+	})); err != nil {
+		t.Errorf("SMTP_HOST with PUBLIC_URL: %v", err)
+	}
+	if _, err := config.FromLookup(lookup(nil)); err != nil {
+		t.Errorf("neither SMTP_HOST nor PUBLIC_URL: %v", err)
+	}
+}
+
 func TestTrustedProxies(t *testing.T) {
 	c, err := config.FromLookup(lookup(map[string]string{"TRUSTED_PROXY": " 172.18.0.5 , 10.1.2.3/8,::ffff:192.0.2.1"}))
 	if err != nil {
@@ -154,6 +169,7 @@ func TestSecretsAreHidden(t *testing.T) {
 		"TELEGRAM_BOT_TOKEN":   secrets[4],
 		"SMTP_PASSWORD":        secrets[5],
 		"SMTP_HOST":            "smtp.example.org",
+		"PUBLIC_URL":           "https://dwt.example.org",
 	}))
 	if err != nil {
 		t.Fatal(err)

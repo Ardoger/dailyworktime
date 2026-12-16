@@ -53,6 +53,10 @@ export class MySchedulePage {
   }
 
   protected lunch(d: MyDay): string {
+    // As in the PNG: a tentative lunch shows only its start.
+    if (d.lunch_start && d.lunch_tentative) {
+      return d.lunch_start;
+    }
     return d.lunch_start && d.lunch_end ? `${d.lunch_start} – ${d.lunch_end}` : '—';
   }
 
@@ -86,7 +90,10 @@ export class MySchedulePage {
   }
 
   private failureText(err: ApiError): string {
-    return err.status === 0 ? 'No hay conexión y no hay un horario guardado en este dispositivo para esta semana.' : err.message;
+    // Offline without a cached copy, the service worker answers 504 (the browser itself, status 0).
+    return err.status === 0 || err.status === 504
+      ? 'Sin conexión: no hay un horario guardado en este dispositivo para esta semana.'
+      : err.message;
   }
 
   /** Shares the PNG with the system sheet when the browser can share files; otherwise it downloads it. */

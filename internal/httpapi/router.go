@@ -35,7 +35,7 @@ type Deps struct {
 	// HTTPS is true when PUBLIC_URL is https: only then is HSTS sent.
 	HTTPS bool
 	// UI serves everything outside /api; nil uses the embedded build. Tests
-	// inject their own, built with webui.New(fs, nonceFrom).
+	// inject their own, built with webui.New(fs, nonceFrom, shellCSP).
 	UI http.Handler
 	// Auth signs admins in and validates sessions. nil leaves every caller
 	// anonymous: /api/auth is not registered and protected groups answer 401.
@@ -128,6 +128,7 @@ func NewRouter(d Deps) http.Handler {
 			sessions:       &sessions{svc: d.Auth, csrfKey: d.CSRFKey, secure: d.HTTPS, logger: d.Logger},
 			loginByIP:      newLimiter(loginLimit, time.Minute, now),
 			loginByAccount: newLimiter(loginLimit, time.Minute, now),
+			loginFails:     newBackoff(loginLimit, now),
 			telegram:       d.Telegram,
 			now:            now,
 		}
@@ -136,6 +137,8 @@ func NewRouter(d Deps) http.Handler {
 			authAPIs.recoverByIP = newLimiter(loginLimit, time.Minute, now)
 			authAPIs.recoverByAccount = newLimiter(loginLimit, time.Minute, now)
 			authAPIs.resetByIP = newLimiter(loginLimit, time.Minute, now)
+			authAPIs.recoverFails = newBackoff(loginLimit, now)
+			authAPIs.resetFails = newBackoff(loginLimit, now)
 		}
 	}
 
@@ -151,7 +154,7 @@ func NewRouter(d Deps) http.Handler {
 	// index.html or 404. /api/* is registered below and keeps JSON errors.
 	ui := d.UI
 	if ui == nil {
-		ui = webui.Handler(nonceFrom)
+		ui = webui.Handler(nonceFrom, shellCSP)
 	}
 	r.NotFound(ui.ServeHTTP)
 	r.MethodNotAllowed(ui.ServeHTTP)

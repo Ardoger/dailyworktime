@@ -7,14 +7,22 @@
         <h2>Colaboradores</h2>
         @if (telegramBot()) {
           <p class="form-hint">Entra con la cuenta de Telegram que vinculaste en el bot.</p>
-          <div #telegramWidget class="telegram-widget" data-testid="telegram-widget"></div>
+          <button
+            type="button"
+            class="btn btn-primary telegram-button"
+            data-testid="telegram-login"
+            [disabled]="!telegramReady() || telegramBusy()"
+            (click)="startTelegram()"
+          >
+            <i class="simple-icon-paper-plane" aria-hidden="true"></i> Entrar con Telegram
+          </button>
           @if (telegramBusy()) {
             <p class="form-hint" role="status">Entrando…</p>
           }
           @if (telegramError()) {
             <div class="alert alert-danger" role="alert">{{ telegramError() }}</div>
           }
-        } @else if (telegramBot() === '') {
+        } @else if (telegramBot() === null) {
           <p class="form-hint">El acceso con Telegram no está disponible por ahora.</p>
         }
       </div>

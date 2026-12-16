@@ -161,6 +161,30 @@ describe('ReviewPage', () => {
     expect(el.querySelector('[role="dialog"]')).toBeNull();
   });
 
+  async function publishWith(polls: UploadDetail[]): Promise<void> {
+    (fixture.componentInstance as unknown as { pollMs: number }).pollMs = 0;
+    uploads.publish.and.resolveTo(detail());
+    uploads.get.and.returnValues(...polls.map((p) => Promise.resolve(p)));
+    button('Publicar').click();
+    fixture.detectChanges();
+    button('Publicar', el.querySelector('[role="dialog"]')!).click();
+    for (let i = 0; i < polls.length + 2; i++) {
+      await settle();
+    }
+  }
+
+  it('polls after publishing until the week is published', async () => {
+    await publishWith([detail(), detail({ status: 'published' })]);
+    expect(uploads.get).toHaveBeenCalledTimes(3);
+    expect(el.textContent).toContain('Semana publicada');
+    expect(el.textContent).not.toContain('Publicación en curso');
+  });
+
+  it('shows the error when the publication fails', async () => {
+    await publishWith([detail({ status: 'failed', error: 'sin cupo' })]);
+    expect(el.textContent).toContain('La publicación falló: sin cupo');
+  });
+
   it('does not offer to publish while there are pending problems', async () => {
     uploads.get.and.resolveTo(detail({ problems: ['Falta asignar a una persona'] }));
     fixture = TestBed.createComponent(ReviewPage);

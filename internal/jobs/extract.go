@@ -30,6 +30,11 @@ const msgExtractFailed = "no se pudo procesar la imagen; vuelve a subirla o revi
 const msgReaderUnavailable = "El lector de texto (OCR) no está disponible en el servidor: instala Tesseract " +
 	"(tesseract-ocr y tesseract-ocr-spa) o revisa TESSERACT_PATH. Mientras tanto, captura el texto en la revisión."
 
+// msgNothingRead tells the admin that the reader found no table to read, so
+// the upload waits in review for a manual capture.
+const msgNothingRead = "No se detectó la tabla del horario, así que no se leyó nada de la imagen. " +
+	"Revisa que sea la imagen correcta y captura el horario a mano en la revisión."
+
 const failTimeout = 10 * time.Second
 
 // gridReader is a text reader that reads the cells of the grid the extractor
@@ -182,11 +187,16 @@ func (w *extractWorker) extract(ctx context.Context, id int64) error {
 			return fmt.Errorf("read text: %w", err)
 		}
 	}
-	if grid == nil && read == nil {
+	if grid == nil && read == nil && !onGrid {
 		return permanent("neither the grid nor the text could be read")
 	}
 
 	res := review.Merge(grid, read, cat, rules)
+	if grid == nil && read == nil {
+		// OCR with no grid: nothing was read, but the admin can still capture
+		// the schedule by hand next to the original, so it is not a failure.
+		readWarning = msgNothingRead
+	}
 	if readWarning != "" {
 		res.Warnings = append(res.Warnings, readWarning)
 	}

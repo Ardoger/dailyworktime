@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { errorMessage } from '../../core/api/api-error';
@@ -71,6 +71,15 @@ export class ReviewPage implements OnInit {
 
   protected get imageUrl(): string {
     return this.uploads.imageUrl(this.uploadId);
+  }
+
+  /** Wait between status checks after a publish, and how many checks before giving up. */
+  protected pollMs = 2000;
+  protected pollMax = 30;
+  private destroyed = false;
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => (this.destroyed = true));
   }
 
   ngOnInit(): void {
@@ -211,13 +220,47 @@ export class ReviewPage implements OnInit {
     this.notice.set('');
     this.publishProblemList.set([]);
     try {
+      const firstTime = this.detail()?.status === 'review';
       await this.uploads.publish(this.uploadId);
       this.notice.set('Publicación en curso. Los colaboradores con cambios recibirán su aviso al terminar.');
+      if (firstTime) {
+        await this.waitPublished();
+      }
     } catch (err) {
       this.error.set(errorMessage(err));
       this.publishProblemList.set(publishProblems(err));
     } finally {
       this.busy.set(false);
+    }
+  }
+
+  /** Polls the upload until the publish job leaves 'review' (published or failed), or the checks run out. */
+  private async waitPublished(): Promise<void> {
+    for (let i = 0; i < this.pollMax && !this.destroyed; i++) {
+      await new Promise<void>((resolve) => setTimeout(resolve, this.pollMs));
+      if (this.destroyed) {
+        return;
+      }
+      let d: UploadDetail;
+      try {
+        d = await this.uploads.get(this.uploadId);
+      } catch {
+        continue; // a failed check is not a failed publish: try again
+      }
+      if (d.status === 'review') {
+        continue;
+      }
+      this.setDetail(d);
+      if (d.status === 'published') {
+        this.notice.set('Semana publicada. Los colaboradores con cambios recibirán su aviso.');
+      } else {
+        this.notice.set('');
+        this.error.set(d.error ? `La publicación falló: ${d.error}` : 'La publicación falló.');
+      }
+      return;
+    }
+    if (!this.destroyed) {
+      this.notice.set('La publicación sigue en curso. Actualiza la página en un momento para ver su estado.');
     }
   }
 

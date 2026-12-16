@@ -106,11 +106,19 @@ export class StaffPage implements OnInit {
     }
   }
 
+  /** Rows edited and not saved yet: a save of another row keeps their drafts. */
+  private readonly dirtyZones = new Set<number>();
+  private readonly dirtyEmployees = new Set<number>();
+
   private sync(): void {
     const zones = this.catalog.zones();
-    this.zones.set(zones.map((z) => ({ ...z })));
+    const draftZones = new Map(this.zones().map((z) => [z.id, z]));
+    const draftEmployees = new Map(this.employees().map((e) => [e.id, e]));
+    this.zones.set(zones.map((z) => (this.dirtyZones.has(z.id) && draftZones.get(z.id)) || { ...z }));
     this.employees.set(
-      this.catalog.employees().map((e) => ({ ...e, aliases: e.aliases.join(', ') })),
+      this.catalog
+        .employees()
+        .map((e) => (this.dirtyEmployees.has(e.id) && draftEmployees.get(e.id)) || { ...e, aliases: e.aliases.join(', ') }),
     );
     const first = zones.find((z) => z.active)?.id ?? 0;
     this.newEmployee.update((n) => (n.zone_id ? n : { ...n, zone_id: first }));
@@ -127,11 +135,12 @@ export class StaffPage implements OnInit {
   // ---- zones ----
 
   protected setZone(id: number, change: Partial<Zone>): void {
+    this.dirtyZones.add(id);
     this.zones.update((list) => list.map((z) => (z.id === id ? { ...z, ...change } : z)));
   }
 
   protected async saveZone(z: Zone): Promise<void> {
-    await this.run(() => this.catalog.updateZone(z.id, { name: z.name, active: z.active }));
+    await this.run(() => this.catalog.updateZone(z.id, { name: z.name, active: z.active }), () => this.dirtyZones.delete(z.id));
   }
 
   protected async addZone(): Promise<void> {
@@ -143,6 +152,7 @@ export class StaffPage implements OnInit {
   // ---- employees ----
 
   protected setEmployee(id: number, change: Partial<EmployeeDraft>): void {
+    this.dirtyEmployees.add(id);
     this.employees.update((list) => list.map((e) => (e.id === id ? { ...e, ...change } : e)));
   }
 
@@ -165,7 +175,7 @@ export class StaffPage implements OnInit {
   }
 
   protected async saveEmployee(e: EmployeeDraft): Promise<void> {
-    await this.run(() => this.catalog.updateEmployee(e.id, this.input(e)));
+    await this.run(() => this.catalog.updateEmployee(e.id, this.input(e)), () => this.dirtyEmployees.delete(e.id));
   }
 
   protected async addEmployee(): Promise<void> {
@@ -176,13 +186,14 @@ export class StaffPage implements OnInit {
   }
 
   /** Runs a save with the server's error message; true when it worked. */
-  private async run(work: () => Promise<void>): Promise<boolean> {
+  private async run(work: () => Promise<void>, onSaved?: () => void): Promise<boolean> {
     this.busy.set(true);
     this.error.set('');
     this.saved.set(false);
     try {
       await work();
       this.saved.set(true);
+      onSaved?.();
       this.sync();
       return true;
     } catch (err) {

@@ -87,8 +87,17 @@ describe('MySchedulePage', () => {
   it('marks a tentative lunch and explains it', async () => {
     service.get.and.resolveTo(schedule('2026-12-14', [day(1, { lunch_tentative: true })]));
     await create();
-    expect(el.querySelector('td .tentative')).not.toBeNull();
-    expect(el.textContent).toContain('Hora tentativa');
+    // Same text as the PNG: only the start, the "tentativa" pill and the footer.
+    expect(el.querySelector('td .tentative')?.textContent?.trim()).toBe('tentativa');
+    expect(el.querySelector('tbody td:nth-child(3)')?.textContent).not.toContain('–');
+    expect(el.textContent).toContain('Hora de comida tentativa: puede cambiar.');
+  });
+
+  it('says there is no connection instead of a 504 when offline without a saved copy', async () => {
+    service.get.and.rejectWith(new ApiError(504, 'Error 504 del servidor.'));
+    await create();
+    expect(el.textContent).toContain('Sin conexión');
+    expect(el.textContent).not.toContain('504');
   });
 
   describe('Compartir', () => {

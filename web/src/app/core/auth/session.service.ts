@@ -3,6 +3,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { toApiError } from '../api/api-error';
 import { ApiService } from '../api/api.service';
+import { clearScheduleCache } from '../me/schedule-cache';
 
 /** The caller as GET /api/auth/me describes it. */
 interface Me {
@@ -11,8 +12,14 @@ interface Me {
   email?: string;
 }
 
-/** The user object the Telegram Login Widget hands its data-onauth callback, signed by Telegram. */
+/** The user object Telegram.Login.auth hands its callback, signed by Telegram. */
 export type TelegramAuthData = Record<string, string | number>;
+
+/** The bot of the Telegram sign-in: its public name and the numeric id Telegram.Login.auth asks for. */
+export interface TelegramBot {
+  username: string;
+  id: number;
+}
 
 /**
  * The signed-in user. The session itself is an HttpOnly cookie the app never sees; this service only mirrors what the
@@ -59,13 +66,13 @@ export class SessionService {
     return me;
   }
 
-  /** The public name of the bot of the Telegram Login Widget; '' when the server has no bot (or cannot say). */
-  async telegramBot(): Promise<string> {
+  /** The bot employees sign in with; null when the server has no bot (or cannot say). */
+  async telegramBot(): Promise<TelegramBot | null> {
     try {
-      const cfg = await firstValueFrom(this.api.get<{ botUsername: string }>('/auth/telegram'));
-      return cfg.botUsername ?? '';
+      const cfg = await firstValueFrom(this.api.get<{ botUsername?: string; botId?: number }>('/auth/telegram'));
+      return cfg.botUsername && cfg.botId ? { username: cfg.botUsername, id: cfg.botId } : null;
     } catch {
-      return '';
+      return null;
     }
   }
 
@@ -102,6 +109,7 @@ export class SessionService {
       await firstValueFrom(this.api.post<null>('/auth/logout', {}));
     } finally {
       this.state.set(null);
+      await clearScheduleCache();
     }
   }
 

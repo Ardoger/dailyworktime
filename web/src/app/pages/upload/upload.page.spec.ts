@@ -84,6 +84,20 @@ describe('UploadPage', () => {
     expect(service.upload).not.toHaveBeenCalled();
   }));
 
+  it('does not refuse a file with an empty MIME type: the server checks the content', fakeAsync(() => {
+    service.upload.and.resolveTo(summary('queued'));
+    service.get.and.resolveTo(summary('review') as UploadDetail);
+    fixture.detectChanges();
+    flushMicrotasks();
+    pick(new File(['x'], 'horario.png', { type: '' }));
+    flushMicrotasks();
+    fixture.detectChanges();
+    expect(service.upload).toHaveBeenCalledTimes(1);
+    expect(el.querySelector('.alert-danger')).toBeNull();
+    tick(2000);
+    flushMicrotasks();
+  }));
+
   it('warns about a duplicate and links to the existing upload', fakeAsync(() => {
     service.upload.and.rejectWith(new ApiError(409, 'Error 409: esta imagen ya se subió', undefined, { id: 8 }));
     fixture.detectChanges();

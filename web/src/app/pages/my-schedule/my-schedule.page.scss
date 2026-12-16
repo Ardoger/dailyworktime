@@ -60,9 +60,15 @@
   color: var(--color-text);
 }
 
+// Same look as the "tentativa" pill of the PNG.
 .tentative {
+  display: inline-block;
+  margin-left: 0.4rem;
+  padding: 0.05rem 0.6rem;
+  border-radius: 50px;
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
   font-weight: 700;
-  color: var(--color-primary);
 }
 
 .share {

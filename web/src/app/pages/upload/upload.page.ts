@@ -81,7 +81,8 @@ export class UploadPage implements OnInit, OnDestroy {
     this.error.set('');
     this.warning.set('');
     this.duplicateOf.set(null);
-    if (!ACCEPTED.includes(file.type)) {
+    // An empty type is not a rejection: some browsers/OS leave it empty and the server checks the content.
+    if (file.type !== '' && !ACCEPTED.includes(file.type)) {
       this.error.set('El archivo debe ser una imagen PNG, JPG o WebP.');
       return;
     }

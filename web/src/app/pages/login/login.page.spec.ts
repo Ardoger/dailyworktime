@@ -5,8 +5,12 @@ import { ApiError } from '../../core/api/api-error';
 import { SessionService } from '../../core/auth/session.service';
 import { LoginPage, TELEGRAM_WIDGET_SRC } from './login.page';
 
-/** The global the widget's data-onauth calls. */
-type AuthWindow = Window & { dwtTelegramAuth?: (user: Record<string, string | number>) => void };
+type AuthUser = Record<string, string | number> | false;
+type AuthCallback = (user: AuthUser) => void;
+/** What telegram-widget.js defines; the tests put a fake in its place. */
+type TelegramWindow = Window & {
+  Telegram?: { Login?: { auth: (options: { bot_id: number; request_access?: string }, cb: AuthCallback) => void } };
+};
 
 describe('LoginPage', () => {
   let fixture: ComponentFixture<LoginPage>;
@@ -15,26 +19,34 @@ describe('LoginPage', () => {
   let loginTelegram: jasmine.Spy;
   let telegramBot: jasmine.Spy;
   let navigate: jasmine.Spy;
+  let auth: jasmine.Spy;
 
   /** A script that loads nothing from the network in place of telegram.org's. */
   const fakeWidgetSrc = 'data:text/javascript,';
+  const bot = { username: 'dwt_horarios_bot', id: 4242 };
 
-  async function create(bot: string): Promise<void> {
-    telegramBot.and.resolveTo(bot);
+  async function create(withBot: typeof bot | null): Promise<void> {
+    telegramBot.and.resolveTo(withBot);
     fixture = TestBed.createComponent(LoginPage);
     el = fixture.nativeElement;
     fixture.detectChanges();
-    // Let the bot name arrive, then render the widget host and run the effect that mounts the script.
+    // Let the bot arrive, then render the button and run the effect that loads the script.
     await new Promise((resolve) => setTimeout(resolve));
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
   }
 
+  function telegramScripts(): HTMLScriptElement[] {
+    return Array.from(document.querySelectorAll<HTMLScriptElement>('script[data-dwt-telegram]'));
+  }
+
   beforeEach(async () => {
     login = jasmine.createSpy('login');
     loginTelegram = jasmine.createSpy('loginTelegram');
     telegramBot = jasmine.createSpy('telegramBot');
+    auth = jasmine.createSpy('auth');
+    (window as TelegramWindow).Telegram = { Login: { auth } };
     TestBed.configureTestingModule({
       imports: [LoginPage],
       providers: [
@@ -44,32 +56,73 @@ describe('LoginPage', () => {
       ],
     });
     navigate = spyOn(TestBed.inject(Router), 'navigateByUrl').and.resolveTo(true);
-    await create('dwt_horarios_bot');
+    await create(bot);
   });
 
-  afterEach(() => fixture.destroy());
+  afterEach(() => {
+    fixture.destroy();
+    delete (window as TelegramWindow).Telegram;
+    telegramScripts().forEach((s) => s.remove());
+  });
 
-  async function signInWithTelegram(user: Record<string, string | number>): Promise<void> {
-    (window as AuthWindow).dwtTelegramAuth!(user);
+  function telegramButton(): HTMLButtonElement {
+    return el.querySelector<HTMLButtonElement>('[data-testid="telegram-login"]')!;
+  }
+
+  /** Clicks our button and answers Telegram's popup with user. */
+  async function signInWithTelegram(user: AuthUser): Promise<void> {
+    auth.and.callFake((_options: unknown, cb: AuthCallback) => cb(user));
+    telegramButton().click();
     await new Promise((resolve) => setTimeout(resolve));
     fixture.detectChanges();
   }
 
   const telegramUser = { id: 555, first_name: 'Lola', username: 'lola_p', auth_date: 1797336000, hash: 'ab12' };
 
-  it('mounts the official Telegram widget with the bot name and the data-onauth callback', () => {
-    const script = el.querySelector<HTMLScriptElement>('[data-testid="telegram-widget"] script');
-    expect(script).not.toBeNull();
-    expect(script!.src).toBe(fakeWidgetSrc);
-    expect(script!.getAttribute('data-telegram-login')).toBe('dwt_horarios_bot');
-    expect(script!.getAttribute('data-onauth')).toBe('dwtTelegramAuth(user)');
-    expect(typeof (window as AuthWindow).dwtTelegramAuth).toBe('function');
+  it('draws its own Telegram button and calls Telegram.Login.auth with the bot id', () => {
     expect(el.textContent).toContain('Colaboradores');
+    const button = telegramButton();
+    expect(button.textContent).toContain('Entrar con Telegram');
+    expect(button.disabled).toBeFalse();
+    button.click();
+    expect(auth).toHaveBeenCalledOnceWith({ bot_id: 4242, request_access: 'write' }, jasmine.any(Function));
+  });
+
+  it('never hands the script a data-onauth to evaluate', async () => {
+    delete (window as TelegramWindow).Telegram;
+    telegramScripts().forEach((s) => s.remove());
+    fixture.destroy();
+    await create(bot);
+    const scripts = telegramScripts();
+    expect(scripts.length).toBe(1);
+    expect(scripts[0].src).toBe(fakeWidgetSrc);
+    for (const name of scripts[0].getAttributeNames()) {
+      expect(['src', 'async', 'data-dwt-telegram']).toContain(name);
+    }
+    expect(document.querySelector('script[data-onauth], script[data-telegram-login]')).toBeNull();
+    expect(el.querySelector('iframe')).toBeNull();
+    // Until the script defines Telegram.Login the button waits.
+    expect(telegramButton().disabled).toBeTrue();
+  });
+
+  it('adds the script once even if the page opens again', async () => {
+    delete (window as TelegramWindow).Telegram;
+    fixture.destroy();
+    await create(bot);
+    fixture.destroy();
+    await create(bot);
+    expect(telegramScripts().length).toBe(1);
   });
 
   it('uses the telegram.org widget script by default', () => {
     TestBed.resetTestingModule();
     expect(TestBed.inject(TELEGRAM_WIDGET_SRC)).toBe('https://telegram.org/js/telegram-widget.js?22');
+  });
+
+  it('says so when the Telegram popup is closed without signing in', async () => {
+    await signInWithTelegram(false);
+    expect(loginTelegram).not.toHaveBeenCalled();
+    expect(el.querySelector('.telegram [role="alert"]')?.textContent).toContain('No se completó');
   });
 
   it('sends the widget answer to the server as it came and goes to /mi-horario', async () => {
@@ -92,17 +145,22 @@ describe('LoginPage', () => {
     expect(el.querySelector('.telegram [role="alert"]')?.textContent).toContain('No se pudo comprobar');
   });
 
-  it('hides the widget when the server has no bot', async () => {
+  it('hides the Telegram button when the server has no bot', async () => {
     fixture.destroy();
-    await create('');
-    expect(el.querySelector('[data-testid="telegram-widget"]')).toBeNull();
-    expect(el.querySelector('script')).toBeNull();
+    telegramScripts().forEach((s) => s.remove());
+    await create(null);
+    expect(el.querySelector('[data-testid="telegram-login"]')).toBeNull();
+    expect(telegramScripts().length).toBe(0);
     expect(el.textContent).toContain('no está disponible');
   });
 
-  it('removes the global callback when the page goes away', () => {
+  it('ignores an answer that arrives after the page went away', () => {
+    let late: AuthCallback | undefined;
+    auth.and.callFake((_options: unknown, cb: AuthCallback) => (late = cb));
+    telegramButton().click();
     fixture.destroy();
-    expect((window as AuthWindow).dwtTelegramAuth).toBeUndefined();
+    late!(telegramUser);
+    expect(loginTelegram).not.toHaveBeenCalled();
   });
 
   function fill(email: string, password: string): void {

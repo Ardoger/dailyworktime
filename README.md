@@ -3,8 +3,78 @@
 Lee la imagen semanal de horarios de un equipo (una tabla tipo Excel con zonas y colores) y entrega a cada colaborador
 su hora de entrada y su horario de comida de la semana.
 
-Estado: esqueleto (servidor HTTP, configuración, base de datos y migraciones), motor de reglas, acceso de
-administradores y subida de la imagen semanal con su cola de trabajos.
+Un administrador sube la imagen semanal, revisa lo que se leyó (OCR local con Tesseract o, opcional, visión de Claude),
+publica la semana y cada colaborador recibe su horario por Telegram (PNG) o por correo (si dio su consentimiento) y lo
+ve en la web (PWA `/mi-horario`). Todo corre en un solo binario Go que embebe la app Angular (`web/`); la base es
+PostgreSQL y la cola de trabajos, River. Producción: `deploy/README.md`.
+
+## Arranque local
+
+1. Base de datos: `docker compose --env-file .env -f deploy/docker-compose.dev.yml up -d` (ver abajo).
+2. Copia `.env.example` a `.env`, cambia `change-me` y define `SESSION_SECRET` (mínimo 32 caracteres aleatorios).
+3. `go run ./cmd/dailyworktime migrate up`.
+4. `go run ./cmd/dailyworktime admin create --email ana@example.org`.
+5. Web (otra terminal, desde `web/`): `npm ci` y `npm start` (http://localhost:4200, reenvía `/api` al 8080); o
+   `npm run build` y el servidor Go sirve la UI embebida.
+6. `go run ./cmd/dailyworktime serve` (http://127.0.0.1:8080).
+
+## Variables de entorno
+
+Definidas en `internal/config/config.go`; ejemplo comentado en `.env.example`. Las variables reales mandan sobre `.env`.
+
+| Variable | Para qué sirve |
+| --- | --- |
+| `DATABASE_URL` | Rol de la aplicación (`dwt_app`). |
+| `MIGRATE_DATABASE_URL` | Dueño del esquema para `migrate`; vacío usa `DATABASE_URL`. |
+| `HTTP_ADDR` | Dirección de escucha (por defecto `127.0.0.1:8080`). |
+| `PUBLIC_URL` | URL pública; `https://` activa HSTS y la cookie `__Host-`; obligatoria con `SMTP_HOST`. |
+| `STORAGE_DIR` | Originales y PNG (por defecto `storage`). |
+| `SESSION_SECRET` | Mínimo 32 caracteres; firma el `XSRF-TOKEN`. |
+| `TRUSTED_PROXY` | IP o CIDR (separados por coma) del proxy cuyo `X-Forwarded-For` se acepta. |
+| `TEXT_READER` | `ocr` (por defecto) o `claude`. |
+| `TESSERACT_PATH` | Binario de Tesseract; vacío lo busca en el `PATH`. |
+| `ANTHROPIC_API_KEY`, `CLAUDE_MODEL` | Solo con `TEXT_READER=claude`. |
+| `TELEGRAM_BOT_TOKEN` | Token de BotFather; vacío apaga el bot. |
+| `TELEGRAM_BOT_USERNAME` | Nombre público del bot, para el botón de `/entrar`. |
+| `TELEGRAM_LOGIN_MAX_AGE` | Antigüedad máxima de la respuesta del login de Telegram (por defecto `24h`). |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Correo; sin `SMTP_HOST` está apagado; puerto 587 por defecto. |
+| `CHROMIUM_PATH`, `CHROMIUM_NO_SANDBOX` | Chromium para los PNG y su modo sin sandbox (solo en contenedor). |
+
+## Rutas de la web
+
+`/entrar`, `/recuperar` y `/restablecer` (públicas), `/mi-horario` (colaborador), `/inicio` (admin) y, de admin,
+`/admin/reglas`, `/admin/subir`, `/admin/revision/:id`, `/admin/semanas`, `/admin/semana/:start`,
+`/admin/colaboradores` y `/proximamente/:section`. Detalle de la app: `web/CLAUDE.md`.
+
+## API (resumen)
+
+Todo cuelga de `/api`. Sesión por cookie; las peticiones que mutan llevan `X-XSRF-TOKEN`.
+
+- Auth (públicas): `GET /health`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`, `GET /auth/telegram`,
+  `POST /auth/telegram` (solo con el bot activo), `POST /auth/recover` y `POST /auth/reset` (solo con SMTP).
+- Admin, subidas: `POST|GET /admin/uploads`, `GET /admin/uploads/{id}`, `GET .../{id}/image`, `PUT .../{id}/cells`,
+  `PUT .../{id}/rows`, `PUT .../{id}/week`, `POST .../{id}/publish`.
+- Admin, semanas: `GET /admin/weeks`, `GET /admin/weeks/{start}`, `POST .../recalculate`, `GET .../deliveries`.
+- Admin, renders: `GET /admin/weeks/{start}/employees/{file}` (PNG) y `GET /admin/weeks/{start}/export.zip`.
+- Admin, vínculos: `GET /admin/links`, `POST /admin/links/{id}/approve|reject|revoke`.
+- Admin, catálogos: `/admin/config/day-rules`, `/admin/config/settings`, `/admin/config/mutators`,
+  `/admin/config/statuses`, `/admin/zones` y `/admin/employees`.
+- Colaborador: `GET /me/schedule?week=current|next` y `GET /me/schedule.png` (este último solo con el render activo).
+- Sin sesión `401`; con otro rol `403`.
+
+## PWA
+
+La app se compila con service worker (`web/ngsw-config.json`, solo en builds de producción) y
+`manifest.webmanifest` (`start_url` `/mi-horario`, `display` `standalone`). Se instala desde el navegador (Chrome/Edge:
+«Instalar»; iOS: «Añadir a pantalla de inicio»). El shell se precarga y las respuestas de `/api/me/schedule` se
+guardan hasta 28 días: sin red, `/mi-horario` muestra el último horario con el aviso «Sin conexión». Al cerrar sesión
+se borra esa caché.
+
+## Correo
+
+Con `SMTP_HOST` el servidor envía el enlace de recuperación de contraseña (`/recuperar` → `/restablecer`, construido
+con `PUBLIC_URL`) y el PNG del horario a quien tiene correo y consentimiento. TLS es obligatorio: el puerto 465 usa
+TLS implícito y cualquier otro exige STARTTLS.
 
 ## Requisitos
 
@@ -95,14 +165,25 @@ go run ./cmd/dailyworktime admin set-telegram ana@example.org 123456789
   foto) crea una subida con las mismas validaciones que la web y el bot responde con el enlace a `/admin/revision/{id}`.
 - Límites: 10 mensajes o botones por minuto y usuario, 10 imágenes por hora y admin. Se ignoran grupos, canales y
   bots. El token nunca aparece en logs ni errores.
-- Entrar en la web: `/entrar` muestra el Telegram Login Widget si además se define `TELEGRAM_BOT_USERNAME` (nombre
-  público del bot) y el dominio está registrado en BotFather (`/setdomain`). `POST /api/auth/telegram` comprueba la
+- Entrar en la web: `/entrar` muestra el botón «Entrar con Telegram» si además se define `TELEGRAM_BOT_USERNAME`
+  (nombre público del bot). El botón es nuestro: carga `telegram-widget.js` sin atributos `data-*` y llama a
+  `Telegram.Login.auth({bot_id, request_access})` con su propia función de respuesta, porque el `data-onauth` del widget
+  se convierte en código con `new Function` y la CSP (sin `unsafe-eval`) lo bloquea. `GET /api/auth/telegram` entrega
+  el nombre y el id numérico del bot (la parte pública del token, antes de los dos puntos). **La prueba real necesita
+  el dominio de `PUBLIC_URL` registrado en BotFather (`/setdomain`)**: sin él la ventana de Telegram responde «Bot
+  domain invalid»; en local no se puede probar de punta a punta. `POST /api/auth/telegram` comprueba la
   firma (HMAC-SHA256 con la clave SHA-256 del token, en tiempo constante) y que `auth_date` no tenga más de
   `TELEGRAM_LOGIN_MAX_AGE` (24 h por defecto) ni esté en el futuro; solo con una vinculación aprobada abre la sesión de
   colaborador (30 días como máximo, 7 sin actividad). Si no, responde 403 y pide vincular primero con `/vincular`.
   Mismos límites que el login de admin (por IP y por cuenta) y cada entrada o rechazo verificado queda en `audit_log`.
-  La CSP solo admite `https://telegram.org` en `script-src` y `https://oauth.telegram.org` en `frame-src`, y
+  La CSP solo admite `https://telegram.org` en `script-src` y `https://oauth.telegram.org` en `connect-src` (la
+  consulta de respaldo del script si la ventana se cierra sin responder); `frame-src` es `'none'`.
   `Cross-Origin-Opener-Policy` es `same-origin-allow-popups` para que la ventana de Telegram pueda responder.
+- CSP: cada página que entrega el servidor (`/` y las rutas de la app) lleva un nonce aleatorio nuevo, que el
+  servidor pone en `app-root` (`ngCspNonce`) y en sus `<script>`/`<style>`. `/index.html`, la copia que guarda el
+  service worker con sus cabeceras, se sirve tal cual se compiló y sin nonce: su CSP permite los scripts en línea por
+  su hash SHA-256 (calculado al arrancar) y, solo ahí, `style-src 'unsafe-inline'`, porque Angular añade los estilos
+  de los componentes al ejecutarse y sin red no hay nonce fresco que darles.
 
 ## Sesiones y CSRF
 
@@ -118,6 +199,10 @@ go run ./cmd/dailyworktime admin set-telegram ana@example.org 123456789
   `POST`/`PUT`/`PATCH`/`DELETE` con sesión. El login queda fuera del token (aún no hay sesión): lo protegen el Origin y
   el límite.
 - Límites: login 5/min por IP y por cuenta, el resto de `/api` 60/min por IP; al pasarse, `429` con `Retry-After`.
+  Además, espera creciente: tras 5 fallos seguidos (login de admin, entrada con Telegram, peticiones de recuperación
+  o enlaces de restablecimiento inválidos) la IP y la cuenta esperan 1 min, y cada fallo más dobla la espera hasta
+  15 min. Un login correcto la reinicia, y una hora sin fallos también. Una cuenta inexistente espera igual que una
+  real, así que la espera no revela si existe.
   La IP es la del par TCP; solo si ese par está en `TRUSTED_PROXY` se usa `X-Forwarded-For`.
 - `/api/admin/*` exige sesión de admin y `/api/me/*` de empleado: sin sesión `401`, con otro rol `403`.
 
@@ -135,7 +220,9 @@ go run ./cmd/dailyworktime admin set-telegram ana@example.org 123456789
   siguiente).
 - Cada subida encola el trabajo `extract` en River en la misma transacción y queda en `audit_log`. Estados: `queued`,
   `extracting`, `review`, `published`, `failed` (con un mensaje genérico; el detalle va al registro del servidor).
-  Por ahora el trabajo solo pasa la subida a `review`: la extracción llega en un paso posterior.
+  El trabajo `extract` detecta la cuadrícula y lee el texto (OCR o Claude, ver abajo); el resultado queda en la
+  revisión con sus avisos (confianza baja, día o leyenda dudosos). Si no se detecta la tabla, la subida pasa igual a
+  `review` con un aviso para capturar a mano.
 - Límites: 10 subidas por hora por admin y un tope diario de extracciones (`max_extractions_per_day` en
   `/api/admin/config/settings`, 20 por defecto, por día de la zona horaria configurada). Ambos responden `429` con
   `Retry-After`.
@@ -201,9 +288,9 @@ go run ./cmd/dailyworktime admin set-telegram ana@example.org 123456789
 
 El `Dockerfile` de la raíz construye la imagen de producción en tres etapas:
 
-1. `node:24.15.0-slim`: `npm ci` y `ng build` de producción hacia `internal/webui/dist` (sin source maps; la etapa
+1. `node:26.15.0-slim`: `npm ci` y `ng build` de producción hacia `internal/webui/dist` (sin source maps; la etapa
    falla si aparece algún `.map`).
-2. `golang:1.26`: compila con `CGO_ENABLED=0`, `-trimpath` y `-ldflags "-s -w -X main.version=…"` para la
+2. `golang:1.27`: compila con `CGO_ENABLED=0`, `-trimpath` y `-ldflags "-s -w -X main.version=…"` para la
    arquitectura destino (compilación cruzada, sin emulación).
 3. `debian:trixie-slim`: Chromium, Tesseract con datos `spa`, fuentes DejaVu, Liberation y Noto Color Emoji
    (acentos y emoji básicos), `tzdata` y `ca-certificates`. Corre como el usuario sin privilegios `10001:10001`; se
@@ -293,7 +380,7 @@ En Windows, `scripts/verify.ps1` corre la suite completa del proyecto.
   temporal corre `migrate up` y `serve` desde la imagen, exige `/api/health` 200 y `healthcheck` en 0, pide las rutas
   sensibles de SEGURIDAD 18 (`/.env`, `/.git/config`, `/main.js.map`…: 404 o la SPA, nunca el archivo) y, al detener
   la base, exige que `healthcheck` falle. Después corre `trivy image` (la última versión publicada, o
-  `TRIVY_VERSION` si se fija en el workflow; la descarga se verifica con su archivo de sumas) con severidad `HIGH,CRITICAL`, `--ignore-unfixed` y escaneo de secretos: falla si hay
+  `TRIVY_VERSION` si se fija en el workflow; la descarga se verifica con su archivo de sumas) con severidad `HIGH,CRITICAL`, `--ignore-unfixed`, `--ignorefile .trivyignore` (excepciones con fecha de caducidad; hoy solo CVE-2026-150246, hasta 2027-01-31) y escaneo de secretos: falla si hay
   vulnerabilidades con corrección o algún secreto.
 
 - `deploy`: `shellcheck` sobre `deploy/**/*.sh`, `docker compose config` de `deploy/docker-compose.yml` con

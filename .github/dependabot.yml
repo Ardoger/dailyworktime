@@ -8,6 +8,14 @@ updates:
     directory: /web
     schedule:
       interval: weekly
+    ignore:
+      # jasmine-core 7 (and its matching @types/jasmine 7) breaks the Karma setup:
+      # zone.js's jasmine patch fails with "Cannot assign to read only property
+      # 'describe'" and no test runs. Revisit when zone.js/karma-jasmine support it.
+      - dependency-name: jasmine-core
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/jasmine"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

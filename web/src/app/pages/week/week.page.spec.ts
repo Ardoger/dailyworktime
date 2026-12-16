@@ -102,6 +102,7 @@ describe('WeekPage', () => {
           error: 'falló el envío: <b>x</b>',
         },
         { employee_id: 12, name: 'Luis', zone: 'Zona 2', changed: false, linked: false, status: 'unchanged', attempts: 0, sent_at: null, error: '' },
+        { employee_id: 13, name: 'Eva', zone: 'Zona 2', changed: true, linked: true, status: 'linked_late', attempts: 0, sent_at: null, error: '' },
       ],
     });
     weeks.png.and.resolveTo(new Blob(['png'], { type: 'image/png' }));
@@ -136,12 +137,13 @@ describe('WeekPage', () => {
 
   it('shows the Telegram delivery state of each person, errors as text', () => {
     const rows = Array.from(el.querySelectorAll('table.deliveries tbody tr')).map((r) => r.textContent ?? '');
-    expect(rows.length).toBe(3);
+    expect(rows.length).toBe(4);
     expect(rows[0]).toContain('Enviado');
     expect(rows[1]).toContain('Falló, se reintenta');
     expect(rows[1]).toContain('<b>x</b>');
     expect(el.querySelector('table.deliveries b')).toBeNull();
     expect(rows[2]).toContain('Sin cambios');
+    expect(rows[3]).toContain('Vinculada después de publicar');
   });
 
   it('shows the ⚠ only on the day that has the conflict', async () => {

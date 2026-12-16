@@ -19,8 +19,10 @@ h2 {
   font-size: 1.1rem;
 }
 
-.telegram-widget {
-  min-height: 2.5rem;
+.telegram-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 .input {

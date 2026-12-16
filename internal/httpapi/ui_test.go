@@ -1,9 +1,12 @@
 package httpapi
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -11,12 +14,27 @@ import (
 	"github.com/Ardoger/dailyworktime/internal/webui"
 )
 
+// testInline is an inline script of the test index; the shell CSP must
+// allow it by hash.
+const testInline = `window.dwtBoot = 1;`
+
 const testIndex = `<!doctype html><html><head><link rel="stylesheet" href="styles-ABCD1234.css">` +
-	`<script src="main-ABCD1234.js" type="module"></script></head>` +
-	`<body><app-root ngCspNonce="__CSP_NONCE__"></app-root></body></html>`
+	`<script src="main-ABCD1234.js" type="module"></script><script>` + testInline + `</script></head>` +
+	`<body><app-root></app-root></body></html>`
 
 func uiRouter(fsys fstest.MapFS) http.Handler {
-	return NewRouter(Deps{Logger: quietLogger, UI: webui.New(fsys, nonceFrom)})
+	return NewRouter(Deps{Logger: quietLogger, UI: webui.New(fsys, nonceFrom, shellCSP)})
+}
+
+// cspDirectives splits a policy into its directives.
+func cspDirectives(csp string) map[string][]string {
+	directives := map[string][]string{}
+	for d := range strings.SplitSeq(csp, ";") {
+		if f := strings.Fields(d); len(f) > 0 {
+			directives[f[0]] = f[1:]
+		}
+	}
+	return directives
 }
 
 func testFS() fstest.MapFS {
@@ -57,11 +75,12 @@ func TestIndexCarriesCSPNonce(t *testing.T) {
 		}
 		nonce := m[0][1]
 		body := rec.Body.String()
-		if !strings.Contains(body, `ngCspNonce="`+nonce+`"`) || !strings.Contains(body, `<script nonce="`+nonce+`" src=`) {
+		if !strings.Contains(body, `<app-root ngCspNonce="`+nonce+`">`) || !strings.Contains(body, `<script nonce="`+nonce+`" src=`) ||
+			!strings.Contains(body, `<script nonce="`+nonce+`">`+testInline) {
 			t.Errorf("body lacks the nonce %s: %s", nonce, body)
 		}
-		if strings.Contains(body, webui.NonceMarker) {
-			t.Errorf("marker left in body: %s", body)
+		if strings.Count(body, "nonce=") != 2 || strings.Count(body, "ngCspNonce=") != 1 {
+			t.Errorf("unexpected nonce attributes: %s", body)
 		}
 		if rec.Header().Get("Cache-Control") != "no-cache" {
 			t.Errorf("index Cache-Control = %q", rec.Header().Get("Cache-Control"))
@@ -97,16 +116,63 @@ func TestServiceWorkerFilesAndCSP(t *testing.T) {
 	}
 }
 
-func TestShellIndexMatchesBuiltFileAndIsSelfConsistent(t *testing.T) {
+// TestShellIndexUsesHashesNotAFixedNonce checks the /index.html the service
+// worker caches with its headers: the built file byte for byte, and a CSP
+// with no nonce at all (a cached one would repeat on every offline load)
+// that allows the inline scripts by their hash.
+func TestShellIndexUsesHashesNotAFixedNonce(t *testing.T) {
 	h := uiRouter(testFS())
-	rec := do(t, h, httptest.NewRequest(http.MethodGet, "/index.html", nil))
-	if rec.Body.String() != testIndex {
-		t.Errorf("/index.html differs from the built file (ngsw.json hash would not match): %s", rec.Body.String())
+	sum := sha256.Sum256([]byte(testInline))
+	hash := "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
+	var first string
+	for i := range 2 {
+		rec := do(t, h, httptest.NewRequest(http.MethodGet, "/index.html", nil))
+		if rec.Body.String() != testIndex {
+			t.Errorf("/index.html differs from the built file (ngsw.json hash would not match): %s", rec.Body.String())
+		}
+		csp := rec.Header().Get("Content-Security-Policy")
+		if strings.Contains(csp, "nonce") || strings.Contains(rec.Body.String(), "nonce") {
+			t.Errorf("shell carries a nonce: CSP %q", csp)
+		}
+		d := cspDirectives(csp)
+		if script := d["script-src"]; !slices.Equal(script, []string{"'self'", hash, "https://telegram.org"}) {
+			t.Errorf("shell script-src = %v, want 'self', %s and telegram.org", script, hash)
+		}
+		if style := d["style-src"]; !slices.Equal(style, []string{"'self'", "'unsafe-inline'"}) {
+			t.Errorf("shell style-src = %v", style)
+		}
+		for _, want := range []string{"default-src", "object-src", "base-uri", "frame-ancestors", "form-action"} {
+			if len(d[want]) == 0 {
+				t.Errorf("shell CSP lacks %s: %q", want, csp)
+			}
+		}
+		if i == 0 {
+			first = csp
+		} else if csp != first {
+			t.Errorf("shell CSP changes between requests: %q vs %q", first, csp)
+		}
 	}
-	csp := rec.Header().Get("Content-Security-Policy")
-	m := nonceRE.FindAllStringSubmatch(csp, -1)
-	if len(m) != 2 || m[0][1] != webui.NonceMarker || m[1][1] != webui.NonceMarker {
-		t.Errorf("shell CSP nonces = %v in %q", m, csp)
+
+	// A page with no inline script allows none.
+	fsys := testFS()
+	fsys["index.html"] = &fstest.MapFile{Data: []byte(`<html><body><script src="main-ABCD1234.js"></script><app-root></app-root></body></html>`)}
+	rec := do(t, uiRouter(fsys), httptest.NewRequest(http.MethodGet, "/index.html", nil))
+	if script := cspDirectives(rec.Header().Get("Content-Security-Policy"))["script-src"]; !slices.Equal(script, []string{"'self'", "https://telegram.org"}) {
+		t.Errorf("script-src without inline scripts = %v", script)
+	}
+}
+
+func TestInlineScriptHashes(t *testing.T) {
+	page := []byte(`<script src="a.js"></script><SCRIPT type="module">x()</SCRIPT><script>
+y()</script>`)
+	got := webui.InlineScriptHashes(page)
+	var want []string
+	for _, body := range []string{"x()", "\ny()"} {
+		sum := sha256.Sum256([]byte(body))
+		want = append(want, "'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'")
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("InlineScriptHashes = %v, want %v", got, want)
 	}
 }
 

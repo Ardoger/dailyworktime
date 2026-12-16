@@ -311,11 +311,17 @@ func TestTelegramLoginRateLimit(t *testing.T) {
 func TestTelegramConfigEndpoint(t *testing.T) {
 	env := newTelegramEnv(t, nil, newFakeLinks(), 100)
 	rec := do(t, env.h, env.req(http.MethodGet, "/api/auth/telegram", "", false))
-	if rec.Code != http.StatusOK || decodeBody[telegramConfigResponse](t, rec).BotUsername != testBotName {
+	if cfg := decodeBody[telegramConfigResponse](t, rec); rec.Code != http.StatusOK || cfg.BotUsername != testBotName || cfg.BotID != 4242 {
 		t.Errorf("config = %d %s", rec.Code, rec.Body.String())
 	}
-	if strings.Contains(rec.Body.String(), testBotToken()) {
-		t.Error("the bot token reached the browser")
+	_, tail, _ := strings.Cut(testBotToken(), ":")
+	if strings.Contains(rec.Body.String(), tail) {
+		t.Error("the secret part of the bot token reached the browser")
+	}
+	for token, want := range map[string]int64{"": 0, "abc": 0, "x:y": 0, "-5:y": 0, "77:y": 77} {
+		if got := botID(token); got != want {
+			t.Errorf("botID(%q) = %d, want %d", token, got, want)
+		}
 	}
 
 	// Without a bot the button is hidden and nobody can sign in.
@@ -330,26 +336,23 @@ func TestTelegramConfigEndpoint(t *testing.T) {
 }
 
 // TestCSPAllowsOnlyTheTelegramWidget checks the policy of the SPA and the
-// API: the only third-party origins are the widget's script (script-src)
-// and its iframe (frame-src), exact and over HTTPS; nothing unsafe.
+// API: the only third-party origins are telegram-widget.js (script-src) and
+// the oauth.telegram.org popup's fallback request (connect-src), exact and
+// over HTTPS; no frames, no unsafe-eval, nothing unsafe.
 func TestCSPAllowsOnlyTheTelegramWidget(t *testing.T) {
 	h := uiRouter(testFS())
 	for _, path := range []string{"/", "/entrar", "/api/health"} {
 		rec := do(t, h, httptest.NewRequest(http.MethodGet, path, nil))
-		csp := rec.Header().Get("Content-Security-Policy")
-		directives := map[string][]string{}
-		for d := range strings.SplitSeq(csp, ";") {
-			f := strings.Fields(d)
-			if len(f) > 0 {
-				directives[f[0]] = f[1:]
-			}
-		}
+		directives := cspDirectives(rec.Header().Get("Content-Security-Policy"))
 		script := directives["script-src"]
 		if len(script) != 3 || script[0] != "'self'" || !strings.HasPrefix(script[1], "'nonce-") || script[2] != "https://telegram.org" {
 			t.Errorf("%s: script-src = %v", path, script)
 		}
-		if frame := directives["frame-src"]; !slices.Equal(frame, []string{"https://oauth.telegram.org"}) {
+		if frame := directives["frame-src"]; !slices.Equal(frame, []string{"'none'"}) {
 			t.Errorf("%s: frame-src = %v", path, frame)
+		}
+		if conn := directives["connect-src"]; !slices.Equal(conn, []string{"'self'", "https://oauth.telegram.org"}) {
+			t.Errorf("%s: connect-src = %v", path, conn)
 		}
 		if fa := directives["frame-ancestors"]; !slices.Equal(fa, []string{"'none'"}) {
 			t.Errorf("%s: frame-ancestors = %v", path, fa)
@@ -360,7 +363,7 @@ func TestCSPAllowsOnlyTheTelegramWidget(t *testing.T) {
 				if strings.Contains(v, "*") || strings.Contains(v, "unsafe") || v == "https:" || v == "http:" {
 					t.Errorf("%s: %s allows %q", path, name, v)
 				}
-				if third && !(name == "script-src" && v == "https://telegram.org") && !(name == "frame-src" && v == "https://oauth.telegram.org") {
+				if third && !(name == "script-src" && v == "https://telegram.org") && !(name == "connect-src" && v == "https://oauth.telegram.org") {
 					t.Errorf("%s: %s allows the third party %q", path, name, v)
 				}
 			}

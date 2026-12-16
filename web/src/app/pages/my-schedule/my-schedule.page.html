@@ -31,7 +31,7 @@
                     <td>
                       {{ lunch(d) }}
                       @if (d.lunch_tentative) {
-                        <span class="tentative" title="Hora tentativa" aria-label="Hora tentativa">*</span>
+                        <span class="tentative">tentativa</span>
                       }
                     </td>
                     <td>{{ d.note }}</td>
@@ -54,7 +54,7 @@
         </table>
 
         @if (hasTentative()) {
-          <p class="form-hint"><span class="tentative">*</span> Hora tentativa: la hora de comida puede cambiar; confírmala con tu encargado.</p>
+          <p class="form-hint">Hora de comida tentativa: puede cambiar.</p>
         }
         @if (updated(s)) {
           <p class="form-hint">Actualizado el {{ updated(s) }}</p>

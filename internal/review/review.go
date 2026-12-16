@@ -149,6 +149,7 @@ func Merge(grid *extract.Grid, read *vision.Result, cat Catalog, rules schedule.
 	} else {
 		readRows = read.Rows
 		checkDays(read.Days, warn)
+		checkConfidence(read, warn)
 	}
 	if grid != nil && read != nil && len(gridRows) != len(readRows) {
 		warn("La cuadrícula tiene %d filas y el texto leído %d: revisa que cada fila quedó con su nombre y sus celdas.",
@@ -185,6 +186,21 @@ func checkDays(days []string, warn func(string, ...any)) {
 		want := schedule.Day(i + 1).String()
 		if schedule.NormalizeName(d) != schedule.NormalizeName(want) {
 			warn("La columna %d dice «%s»; se esperaba %s.", i+1, cleanText(d), want)
+		}
+	}
+}
+
+// checkConfidence flags the day headers and legend labels a measuring reader
+// (OCR) was unsure of, as the cells are flagged.
+func checkConfidence(read *vision.Result, warn func(string, ...any)) {
+	for i, c := range read.DayConfidence {
+		if c < vision.LowConfidence && i < len(read.Days) {
+			warn("Día dudoso (lectura con confianza %.2f): la columna %d dice «%s».", c, i+1, cleanText(read.Days[i]))
+		}
+	}
+	for _, l := range read.Legend {
+		if l.Confidence != nil && *l.Confidence < vision.LowConfidence {
+			warn("Leyenda dudosa (lectura con confianza %.2f): «%s».", *l.Confidence, cleanText(l.Label))
 		}
 	}
 }
