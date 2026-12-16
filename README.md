@@ -95,14 +95,25 @@ go run ./cmd/dailyworktime admin set-telegram ana@example.org 123456789
   foto) crea una subida con las mismas validaciones que la web y el bot responde con el enlace a `/admin/revision/{id}`.
 - Límites: 10 mensajes o botones por minuto y usuario, 10 imágenes por hora y admin. Se ignoran grupos, canales y
   bots. El token nunca aparece en logs ni errores.
-- Entrar en la web: `/entrar` muestra el Telegram Login Widget si además se define `TELEGRAM_BOT_USERNAME` (nombre
-  público del bot) y el dominio está registrado en BotFather (`/setdomain`). `POST /api/auth/telegram` comprueba la
+- Entrar en la web: `/entrar` muestra el botón «Entrar con Telegram» si además se define `TELEGRAM_BOT_USERNAME`
+  (nombre público del bot). El botón es nuestro: carga `telegram-widget.js` sin atributos `data-*` y llama a
+  `Telegram.Login.auth({bot_id, request_access})` con su propia función de respuesta, porque el `data-onauth` del widget
+  se convierte en código con `new Function` y la CSP (sin `unsafe-eval`) lo bloquea. `GET /api/auth/telegram` entrega
+  el nombre y el id numérico del bot (la parte pública del token, antes de los dos puntos). **La prueba real necesita
+  el dominio de `PUBLIC_URL` registrado en BotFather (`/setdomain`)**: sin él la ventana de Telegram responde «Bot
+  domain invalid»; en local no se puede probar de punta a punta. `POST /api/auth/telegram` comprueba la
   firma (HMAC-SHA256 con la clave SHA-256 del token, en tiempo constante) y que `auth_date` no tenga más de
   `TELEGRAM_LOGIN_MAX_AGE` (24 h por defecto) ni esté en el futuro; solo con una vinculación aprobada abre la sesión de
   colaborador (30 días como máximo, 7 sin actividad). Si no, responde 403 y pide vincular primero con `/vincular`.
   Mismos límites que el login de admin (por IP y por cuenta) y cada entrada o rechazo verificado queda en `audit_log`.
-  La CSP solo admite `https://telegram.org` en `script-src` y `https://oauth.telegram.org` en `frame-src`, y
+  La CSP solo admite `https://telegram.org` en `script-src` y `https://oauth.telegram.org` en `connect-src` (la
+  consulta de respaldo del script si la ventana se cierra sin responder); `frame-src` es `'none'`.
   `Cross-Origin-Opener-Policy` es `same-origin-allow-popups` para que la ventana de Telegram pueda responder.
+- CSP: cada página que entrega el servidor (`/` y las rutas de la app) lleva un nonce aleatorio nuevo, que el
+  servidor pone en `app-root` (`ngCspNonce`) y en sus `<script>`/`<style>`. `/index.html`, la copia que guarda el
+  service worker con sus cabeceras, se sirve tal cual se compiló y sin nonce: su CSP permite los scripts en línea por
+  su hash SHA-256 (calculado al arrancar) y, solo ahí, `style-src 'unsafe-inline'`, porque Angular añade los estilos
+  de los componentes al ejecutarse y sin red no hay nonce fresco que darles.
 
 ## Sesiones y CSRF
 
@@ -118,6 +129,10 @@ go run ./cmd/dailyworktime admin set-telegram ana@example.org 123456789
   `POST`/`PUT`/`PATCH`/`DELETE` con sesión. El login queda fuera del token (aún no hay sesión): lo protegen el Origin y
   el límite.
 - Límites: login 5/min por IP y por cuenta, el resto de `/api` 60/min por IP; al pasarse, `429` con `Retry-After`.
+  Además, espera creciente: tras 5 fallos seguidos (login de admin, entrada con Telegram, peticiones de recuperación
+  o enlaces de restablecimiento inválidos) la IP y la cuenta esperan 1 min, y cada fallo más dobla la espera hasta
+  15 min. Un login correcto la reinicia, y una hora sin fallos también. Una cuenta inexistente espera igual que una
+  real, así que la espera no revela si existe.
   La IP es la del par TCP; solo si ese par está en `TRUSTED_PROXY` se usa `X-Forwarded-For`.
 - `/api/admin/*` exige sesión de admin y `/api/me/*` de empleado: sin sesión `401`, con otro rol `403`.
 
