@@ -17,6 +17,8 @@ import (
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 
 	"github.com/Ardoger/dailyworktime/internal/extract"
+	"github.com/Ardoger/dailyworktime/internal/mail"
+	"github.com/Ardoger/dailyworktime/internal/store"
 	"github.com/Ardoger/dailyworktime/internal/vision"
 )
 
@@ -49,6 +51,10 @@ type Config struct {
 	// publication; nil queues no deliveries (the bot is off). It needs
 	// Renderer.
 	Sender Sender
+	// Mailer mails each changed person who has an address and consent after
+	// a publication; nil queues no e-mails (SMTP_HOST is unset). It needs
+	// Renderer.
+	Mailer mail.Sender
 	// Now is the clock of the deliveries; nil uses time.Now.
 	Now    func() time.Time
 	Logger *slog.Logger
@@ -86,17 +92,23 @@ func New(pool *pgxpool.Pool, cfg Config) (*Client, error) {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
-	deliveries := cfg.Sender != nil && cfg.Renderer != nil
+	var channels []string
+	if cfg.Renderer != nil && cfg.Sender != nil {
+		channels = append(channels, store.ChannelTelegram)
+	}
+	if cfg.Renderer != nil && cfg.Mailer != nil {
+		channels = append(channels, store.ChannelEmail)
+	}
 	river.AddWorker(workers, &publishWorker{
-		store: cfg.Store, after: cfg.AfterPublish, renders: cfg.Renderer != nil, deliveries: deliveries, dstore: cfg.Store,
+		store: cfg.Store, after: cfg.AfterPublish, renders: cfg.Renderer != nil, channels: channels, dstore: cfg.Store,
 		logger: cfg.Logger,
 	})
 	if cfg.Renderer != nil {
 		river.AddWorker(workers, &renderWorker{renderer: cfg.Renderer, logger: cfg.Logger})
 	}
-	if deliveries {
+	if len(channels) > 0 {
 		river.AddWorker(workers, &deliverWorker{
-			store: cfg.Store, renderer: cfg.Renderer, sender: cfg.Sender, now: cfg.Now, logger: cfg.Logger,
+			store: cfg.Store, renderer: cfg.Renderer, sender: cfg.Sender, mailer: cfg.Mailer, now: cfg.Now, logger: cfg.Logger,
 		})
 	}
 

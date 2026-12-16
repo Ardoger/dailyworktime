@@ -12,6 +12,7 @@ import (
 // Delivery channels and statuses (deliveries.channel, deliveries.status).
 const (
 	ChannelTelegram = "telegram"
+	ChannelEmail    = "email"
 
 	DeliveryPending = "pending"
 	DeliverySent    = "sent"
@@ -53,6 +54,37 @@ func (s *Store) ApprovedTelegramChats(ctx context.Context, employeeIDs []int64) 
 			return nil, fmt.Errorf("list approved links: %w", err)
 		}
 		out[emp] = chat
+	}
+	return out, rows.Err()
+}
+
+// EmailRecipient is where and to whom an employee's schedule is mailed.
+type EmailRecipient struct {
+	Email string
+	Name  string
+}
+
+// EmailRecipients maps each of the active employees that has an address and
+// opted in to e-mail to it; the others are left out.
+func (s *Store) EmailRecipients(ctx context.Context, employeeIDs []int64) (map[int64]EmailRecipient, error) {
+	out := map[int64]EmailRecipient{}
+	if len(employeeIDs) == 0 {
+		return out, nil
+	}
+	rows, err := s.db.Query(ctx,
+		"SELECT id, email, display_name FROM employees "+
+			"WHERE email_opt_in AND email <> '' AND active AND id = ANY($1)", employeeIDs)
+	if err != nil {
+		return nil, fmt.Errorf("list e-mail recipients: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var r EmailRecipient
+		if err := rows.Scan(&id, &r.Email, &r.Name); err != nil {
+			return nil, fmt.Errorf("list e-mail recipients: %w", err)
+		}
+		out[id] = r
 	}
 	return out, rows.Err()
 }

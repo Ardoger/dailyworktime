@@ -15,6 +15,7 @@ import (
 	"github.com/Ardoger/dailyworktime/internal/httpapi"
 	"github.com/Ardoger/dailyworktime/internal/intake"
 	"github.com/Ardoger/dailyworktime/internal/jobs"
+	"github.com/Ardoger/dailyworktime/internal/mail"
 	"github.com/Ardoger/dailyworktime/internal/ocr"
 	"github.com/Ardoger/dailyworktime/internal/render"
 	"github.com/Ardoger/dailyworktime/internal/store"
@@ -77,6 +78,17 @@ func runServe(ctx context.Context, cfg config.Config, args []string, _ io.Writer
 	if cfg.TelegramBotToken != "" {
 		tgClient = telegram.NewAPIClient(cfg.TelegramBotToken, slog.Default())
 		jobCfg.Sender = tgClient
+	}
+	// Without SMTP_HOST the e-mail channel is off (mail.New logs it); a nil
+	// *mail.Client must not become a non-nil Mailer.
+	mailer, err := mail.New(mail.Config{
+		Host: cfg.SMTPHost, Port: cfg.SMTPPort, User: cfg.SMTPUser, Password: cfg.SMTPPassword, From: cfg.SMTPFrom,
+	}, slog.Default())
+	if err != nil {
+		return err
+	}
+	if mailer != nil {
+		jobCfg.Mailer = mailer
 	}
 	queue, err := jobs.New(pool, jobCfg)
 	if err != nil {
