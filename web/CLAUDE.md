@@ -4,7 +4,7 @@ Guía corta para una sesión de LLM que toque la PWA. Plan y rutas: `docs/PLAN.m
 
 ## Stack (según `package.json`)
 
-- Angular `^22.3` (core, router, forms…), TypeScript `~6.0`, RxJS `~7.8`, zone.js `~0.15`. Fuente `@fontsource/nunito`; iconos
+- Angular `^22.3` (core, router, forms…), TypeScript `~6.0`, RxJS `~7.8`, zone.js `~0.16`. Fuente `@fontsource/nunito`; iconos
   `simple-line-icons` en `src/assets/fonts`.
 - Sin NgModules: todo standalone. Build con `@angular/build`; tests Karma + Jasmine (`karma.conf.js`, ChromeHeadless).
 - Node: Angular 22 requiere Node `^22.22.3 || ^24.15.0 || >=26`.
@@ -14,10 +14,33 @@ Guía corta para una sesión de LLM que toque la PWA. Plan y rutas: `docs/PLAN.m
 
 ## Estructura de `src/app`
 
-- `core/`: `api/` (`ApiService`, `ApiError`), `services/` (`theme`, `layout`), `storage.ts` (localStorage sin excepciones).
+- `core/`: `api/` (`ApiService`, `ApiError`), `auth/` (`SessionService`, `adminGuard`, `employeeGuard`,
+  `unauthorizedInterceptor`), `catalog/`, `links/`, `rules/`, `uploads/`, `weeks/` (servicios de las rutas `/api/admin`),
+  `me/` (`MyScheduleService` y `schedule-cache.ts`, que borra la caché del service worker al salir), `services/`
+  (`theme`, `layout`), `storage.ts` (localStorage sin excepciones).
 - `layout/`: `topnav`, `sidebar`, `breadcrumb`, `page-heading`.
-- `pages/`: `home` (inicio vacío) y `soon` (página "Próximamente" de las secciones futuras).
+- `pages/`: `login`, `recover`, `reset`, `my-schedule`, `home`, `rules`, `upload`, `review`, `weeks`, `week`, `staff` y
+  `soon` (página "Próximamente").
 - `shared/`: `stat-card`.
+
+## Rutas (`app.routes.ts`)
+
+- Públicas y sin layout de admin (`data.bare`): `/entrar`, `/recuperar`, `/restablecer`. `/mi-horario` también es `bare`
+  pero con `employeeGuard`.
+- Con `adminGuard`: `/inicio`, `/admin/reglas`, `/admin/subir`, `/admin/revision/:id`, `/admin/semanas`,
+  `/admin/semana/:start`, `/admin/colaboradores`, `/proximamente/:section`.
+- `''` y cualquier ruta desconocida redirigen a `/inicio`. Todas las páginas se cargan con `loadComponent`.
+
+## PWA y service worker
+
+- `provideServiceWorker('ngsw-worker.js')` solo fuera de modo desarrollo (`!isDevMode()`), registro `registerWhenStable:30000`.
+- `ngsw-config.json`: grupo `app` (precarga de `index.html`, manifest, `*.css`, `*.js`), grupo `assets` (lazy) y
+  data group `my-schedule` para `/api/me/schedule` (estrategia `freshness`, timeout 5 s, 28 días). Las rutas `/api/**`
+  no se tratan como navegación.
+- `src/manifest.webmanifest`: `start_url` `/mi-horario`, `display` `standalone`, iconos en `assets/icons`.
+- `/mi-horario` muestra «Sin conexión» cuando responde la caché sin red; `clearScheduleCache()` borra las entradas
+  `ngsw:*:data:*my-schedule*` al cerrar sesión.
+- El servidor sirve `/index.html` con una CSP sin nonce (ver `README.md`): no metas scripts ni estilos en línea nuevos.
 - Estilos globales en `src/styles/` (`_tokens`, `_palettes`, `_primitives`, `_base`).
 
 ## Convenciones

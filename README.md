@@ -3,8 +3,78 @@
 Lee la imagen semanal de horarios de un equipo (una tabla tipo Excel con zonas y colores) y entrega a cada colaborador
 su hora de entrada y su horario de comida de la semana.
 
-Estado: esqueleto (servidor HTTP, configuración, base de datos y migraciones), motor de reglas, acceso de
-administradores y subida de la imagen semanal con su cola de trabajos.
+Un administrador sube la imagen semanal, revisa lo que se leyó (OCR local con Tesseract o, opcional, visión de Claude),
+publica la semana y cada colaborador recibe su horario por Telegram (PNG) o por correo (si dio su consentimiento) y lo
+ve en la web (PWA `/mi-horario`). Todo corre en un solo binario Go que embebe la app Angular (`web/`); la base es
+PostgreSQL y la cola de trabajos, River. Producción: `deploy/README.md`.
+
+## Arranque local
+
+1. Base de datos: `docker compose --env-file .env -f deploy/docker-compose.dev.yml up -d` (ver abajo).
+2. Copia `.env.example` a `.env`, cambia `change-me` y define `SESSION_SECRET` (mínimo 32 caracteres aleatorios).
+3. `go run ./cmd/dailyworktime migrate up`.
+4. `go run ./cmd/dailyworktime admin create --email ana@example.org`.
+5. Web (otra terminal, desde `web/`): `npm ci` y `npm start` (http://localhost:4200, reenvía `/api` al 8080); o
+   `npm run build` y el servidor Go sirve la UI embebida.
+6. `go run ./cmd/dailyworktime serve` (http://127.0.0.1:8080).
+
+## Variables de entorno
+
+Definidas en `internal/config/config.go`; ejemplo comentado en `.env.example`. Las variables reales mandan sobre `.env`.
+
+| Variable | Para qué sirve |
+| --- | --- |
+| `DATABASE_URL` | Rol de la aplicación (`dwt_app`). |
+| `MIGRATE_DATABASE_URL` | Dueño del esquema para `migrate`; vacío usa `DATABASE_URL`. |
+| `HTTP_ADDR` | Dirección de escucha (por defecto `127.0.0.1:8080`). |
+| `PUBLIC_URL` | URL pública; `https://` activa HSTS y la cookie `__Host-`; obligatoria con `SMTP_HOST`. |
+| `STORAGE_DIR` | Originales y PNG (por defecto `storage`). |
+| `SESSION_SECRET` | Mínimo 32 caracteres; firma el `XSRF-TOKEN`. |
+| `TRUSTED_PROXY` | IP o CIDR (separados por coma) del proxy cuyo `X-Forwarded-For` se acepta. |
+| `TEXT_READER` | `ocr` (por defecto) o `claude`. |
+| `TESSERACT_PATH` | Binario de Tesseract; vacío lo busca en el `PATH`. |
+| `ANTHROPIC_API_KEY`, `CLAUDE_MODEL` | Solo con `TEXT_READER=claude`. |
+| `TELEGRAM_BOT_TOKEN` | Token de BotFather; vacío apaga el bot. |
+| `TELEGRAM_BOT_USERNAME` | Nombre público del bot, para el botón de `/entrar`. |
+| `TELEGRAM_LOGIN_MAX_AGE` | Antigüedad máxima de la respuesta del login de Telegram (por defecto `24h`). |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Correo; sin `SMTP_HOST` está apagado; puerto 587 por defecto. |
+| `CHROMIUM_PATH`, `CHROMIUM_NO_SANDBOX` | Chromium para los PNG y su modo sin sandbox (solo en contenedor). |
+
+## Rutas de la web
+
+`/entrar`, `/recuperar` y `/restablecer` (públicas), `/mi-horario` (colaborador), `/inicio` (admin) y, de admin,
+`/admin/reglas`, `/admin/subir`, `/admin/revision/:id`, `/admin/semanas`, `/admin/semana/:start`,
+`/admin/colaboradores` y `/proximamente/:section`. Detalle de la app: `web/CLAUDE.md`.
+
+## API (resumen)
+
+Todo cuelga de `/api`. Sesión por cookie; las peticiones que mutan llevan `X-XSRF-TOKEN`.
+
+- Auth (públicas): `GET /health`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`, `GET /auth/telegram`,
+  `POST /auth/telegram` (solo con el bot activo), `POST /auth/recover` y `POST /auth/reset` (solo con SMTP).
+- Admin, subidas: `POST|GET /admin/uploads`, `GET /admin/uploads/{id}`, `GET .../{id}/image`, `PUT .../{id}/cells`,
+  `PUT .../{id}/rows`, `PUT .../{id}/week`, `POST .../{id}/publish`.
+- Admin, semanas: `GET /admin/weeks`, `GET /admin/weeks/{start}`, `POST .../recalculate`, `GET .../deliveries`.
+- Admin, renders: `GET /admin/weeks/{start}/employees/{file}` (PNG) y `GET /admin/weeks/{start}/export.zip`.
+- Admin, vínculos: `GET /admin/links`, `POST /admin/links/{id}/approve|reject|revoke`.
+- Admin, catálogos: `/admin/config/day-rules`, `/admin/config/settings`, `/admin/config/mutators`,
+  `/admin/config/statuses`, `/admin/zones` y `/admin/employees`.
+- Colaborador: `GET /me/schedule?week=current|next` y `GET /me/schedule.png` (este último solo con el render activo).
+- Sin sesión `401`; con otro rol `403`.
+
+## PWA
+
+La app se compila con service worker (`web/ngsw-config.json`, solo en builds de producción) y
+`manifest.webmanifest` (`start_url` `/mi-horario`, `display` `standalone`). Se instala desde el navegador (Chrome/Edge:
+«Instalar»; iOS: «Añadir a pantalla de inicio»). El shell se precarga y las respuestas de `/api/me/schedule` se
+guardan hasta 28 días: sin red, `/mi-horario` muestra el último horario con el aviso «Sin conexión». Al cerrar sesión
+se borra esa caché.
+
+## Correo
+
+Con `SMTP_HOST` el servidor envía el enlace de recuperación de contraseña (`/recuperar` → `/restablecer`, construido
+con `PUBLIC_URL`) y el PNG del horario a quien tiene correo y consentimiento. TLS es obligatorio: el puerto 465 usa
+TLS implícito y cualquier otro exige STARTTLS.
 
 ## Requisitos
 
