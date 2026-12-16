@@ -152,7 +152,7 @@ func TestEmailRecipientsNeedAddressOptInAndActive(t *testing.T) {
 	}
 	ok := mk("Con Permiso", "ok@example.org", true, true)
 	noOpt := mk("Sin Permiso", "no@example.org", false, true)
-	noMail := mk("Sin Correo", "", true, true)
+	noMail := mk("Sin Correo", "", false, true) // the schema forbids opt-in without an address
 	inactive := mk("Inactiva", "off@example.org", true, false)
 
 	got, err := st.EmailRecipients(ctx, []int64{ok, noOpt, noMail, inactive})
