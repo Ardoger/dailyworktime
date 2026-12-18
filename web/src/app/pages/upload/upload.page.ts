@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, OnDestroy, OnInit, inject, signal }
 import { RouterLink } from '@angular/router';
 
 import { errorMessage } from '../../core/api/api-error';
+import { PublishNoticeService } from '../../core/uploads/publish-notice.service';
 import { UploadStatus, UploadSummary, UploadsService, duplicateId } from '../../core/uploads/uploads.service';
 
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -27,6 +28,7 @@ const STATUS_LABELS: Readonly<Record<UploadStatus, string>> = {
 })
 export class UploadPage implements OnInit, OnDestroy {
   private readonly uploads = inject(UploadsService);
+  private readonly publishNotice = inject(PublishNoticeService);
   private timer: ReturnType<typeof setTimeout> | undefined;
   private destroyed = false;
 
@@ -35,12 +37,14 @@ export class UploadPage implements OnInit, OnDestroy {
   protected readonly progress = signal(0);
   protected readonly error = signal('');
   protected readonly warning = signal('');
+  protected readonly success = signal('');
   protected readonly duplicateOf = signal<number | null>(null);
   protected readonly current = signal<UploadSummary | null>(null);
   protected readonly recent = signal<UploadSummary[]>([]);
   protected readonly recentError = signal('');
 
   ngOnInit(): void {
+    this.success.set(this.publishNotice.take());
     void this.loadRecent();
   }
 

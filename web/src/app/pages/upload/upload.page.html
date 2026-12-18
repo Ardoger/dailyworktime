@@ -1,5 +1,9 @@
 <div class="page-header"><h1>Subir horario</h1></div>
 
+@if (success()) {
+  <div class="alert alert-success" role="status">{{ success() }}</div>
+}
+
 <section class="card" aria-labelledby="sec-upload">
   <h2 id="sec-upload" class="card-title">Imagen semanal</h2>
   <div

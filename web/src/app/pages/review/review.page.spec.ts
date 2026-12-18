@@ -1,8 +1,10 @@
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 
+import { ApiError } from '../../core/api/api-error';
 import { CatalogService } from '../../core/catalog/catalog.service';
+import { PublishNoticeService } from '../../core/uploads/publish-notice.service';
 import { UploadDetail, UploadsService } from '../../core/uploads/uploads.service';
 import { ReviewPage } from './review.page';
 
@@ -57,6 +59,7 @@ describe('ReviewPage', () => {
   let fixture: ComponentFixture<ReviewPage>;
   let el: HTMLElement;
   let uploads: jasmine.SpyObj<UploadsService>;
+  let navigate: jasmine.Spy;
 
   async function settle(): Promise<void> {
     // A macrotask runs after every pending microtask, however many awaits the page chains.
@@ -92,6 +95,7 @@ describe('ReviewPage', () => {
       imports: [ReviewPage],
       providers: [provideRouter([]), { provide: UploadsService, useValue: uploads }, { provide: CatalogService, useValue: catalog }],
     });
+    navigate = spyOn(TestBed.inject(Router), 'navigateByUrl').and.resolveTo(true);
     fixture = TestBed.createComponent(ReviewPage);
     fixture.componentRef.setInput('id', '7');
     el = fixture.nativeElement;
@@ -180,13 +184,16 @@ describe('ReviewPage', () => {
     button('Publicar', dialog).click();
     await settle();
     expect(uploads.publish).toHaveBeenCalledWith(7);
-    expect(el.textContent).toContain('Publicación en curso');
     expect(el.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  async function publishWith(polls: UploadDetail[]): Promise<void> {
-    (fixture.componentInstance as unknown as { pollMs: number }).pollMs = 0;
-    uploads.publish.and.resolveTo(detail());
+  async function publishWith(polls: UploadDetail[], first = detail(), pollMax?: number): Promise<void> {
+    const page = fixture.componentInstance as unknown as { pollMs: number; pollMax: number };
+    page.pollMs = 0;
+    if (pollMax !== undefined) {
+      page.pollMax = pollMax;
+    }
+    uploads.publish.and.resolveTo(first);
     uploads.get.and.returnValues(...polls.map((p) => Promise.resolve(p)));
     button('Publicar').click();
     fixture.detectChanges();
@@ -196,16 +203,83 @@ describe('ReviewPage', () => {
     }
   }
 
-  it('polls after publishing until the week is published', async () => {
-    await publishWith([detail(), detail({ status: 'published' })]);
-    expect(uploads.get).toHaveBeenCalledTimes(3);
-    expect(el.textContent).toContain('Semana publicada');
-    expect(el.textContent).not.toContain('Publicación en curso');
+  it('shows a blocking, accessible loading state right after confirming', async () => {
+    uploads.publish.and.returnValue(new Promise(() => undefined));
+    button('Publicar').click();
+    fixture.detectChanges();
+    button('Publicar', el.querySelector('[role="dialog"]')!).click();
+    await settle();
+
+    expect(el.querySelector('[role="dialog"]')).toBeNull();
+    const status = el.querySelector('.publishing-card')!;
+    expect(status.getAttribute('role')).toBe('status');
+    expect(status.getAttribute('aria-live')).toBe('polite');
+    expect(status.textContent).toContain('Publicando la semana del 2026-12-07 al 2026-12-13…');
+    expect(el.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(el.querySelector<HTMLInputElement>('input[aria-label^="Texto de"]')!.disabled).toBeTrue();
+    expect(button('Publicar').disabled).toBeTrue();
   });
 
-  it('shows the error when the publication fails', async () => {
+  it('polls, then goes to the upload list with a one-time success notice', async () => {
+    await publishWith([detail(), detail({ status: 'published' })]);
+    expect(uploads.get).toHaveBeenCalledTimes(3);
+    expect(navigate).toHaveBeenCalledOnceWith('/admin/subir');
+    const notice = TestBed.inject(PublishNoticeService);
+    expect(notice.take()).toBe('Semana del 2026-12-07 al 2026-12-13 publicada. Los colaboradores con cambios recibirán su aviso.');
+    expect(notice.take()).toBe('');
+  });
+
+  it('stays on the review with the error and no loading when the publication fails', async () => {
     await publishWith([detail({ status: 'failed', error: 'sin cupo' })]);
     expect(el.textContent).toContain('La publicación falló: sin cupo');
+    expect(el.querySelector('.publishing-card')).toBeNull();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('goes to the list with an in-progress notice when the checks run out', async () => {
+    await publishWith([detail(), detail()], detail(), 2);
+    expect(navigate).toHaveBeenCalledOnceWith('/admin/subir');
+    expect(TestBed.inject(PublishNoticeService).take()).toBe('La publicación sigue en curso; su estado se actualiza en la lista.');
+  });
+
+  it('republishing goes to the list right after the POST is accepted', async () => {
+    uploads.get.and.resolveTo(detail({ status: 'published' }));
+    await (fixture.componentInstance as unknown as { load(): Promise<void> }).load();
+    await settle();
+    uploads.get.calls.reset();
+    await publishWith([], detail({ status: 'published' }));
+    expect(uploads.get).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledOnceWith('/admin/subir');
+    expect(TestBed.inject(PublishNoticeService).take()).toBe(
+      'Publicación en curso. Solo recibirán aviso quienes tuvieron cambios.',
+    );
+  });
+
+  it('keeps the page and shows the error and problems when the POST fails', async () => {
+    uploads.publish.and.rejectWith(new ApiError(409,'No se puede publicar', undefined, { problems: ['Falta asignar a Ana'] }));
+    button('Publicar').click();
+    fixture.detectChanges();
+    button('Publicar', el.querySelector('[role="dialog"]')!).click();
+    await settle();
+    await settle();
+    expect(el.querySelector('.publishing-card')).toBeNull();
+    expect(el.querySelector('.alert-danger')?.textContent).toContain('No se puede publicar');
+    expect(el.querySelector('.alert-danger')?.textContent).toContain('Falta asignar a Ana');
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('does not navigate when the page is destroyed while polling', async () => {
+    (fixture.componentInstance as unknown as { pollMs: number }).pollMs = 0;
+    uploads.publish.and.resolveTo(detail());
+    uploads.get.and.callFake(async () => {
+      fixture.destroy();
+      return detail({ status: 'published' });
+    });
+    button('Publicar').click();
+    fixture.detectChanges();
+    button('Publicar', el.querySelector('[role="dialog"]')!).click();
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it('does not offer to publish while there are pending problems', async () => {
