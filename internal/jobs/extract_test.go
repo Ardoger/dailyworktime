@@ -61,6 +61,10 @@ func (f *fakeUploads) LoadRules(context.Context) (schedule.Rules, error) {
 	return schedule.DefaultRules(), nil
 }
 
+func (f *fakeUploads) Settings(context.Context) (store.Settings, error) {
+	return store.Settings{}, nil
+}
+
 func (f *fakeUploads) Zones(context.Context) ([]store.Zone, error) {
 	return []store.Zone{{ID: 1, Name: "Zona 2", Active: true}}, nil
 }

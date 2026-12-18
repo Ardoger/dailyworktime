@@ -110,11 +110,14 @@
                 </th>
               </tr>
             } @else if (row.kind === 'employee') {
-              <tr>
+              <tr [class.ignored]="row.ignored">
                 <th scope="row" class="name-cell">
                   <div class="raw-name">{{ row.raw_name }}</div>
                   @if (row.zone_name) {
                     <div class="text-muted">{{ row.zone_name }}</div>
+                  }
+                  @if (row.ignored) {
+                    <span class="badge badge-info">No se publica (zona inactiva)</span>
                   }
                   @if (row.proposal === 'new_employee') {
                     <span class="badge badge-warning">Nombre nuevo</span>
@@ -133,7 +136,7 @@
                   }
                 </th>
                 @for (c of row.cells; track c.day) {
-                  <td [class.low]="lowConfidence(c)" [class.edited]="c.corrected_by_admin">
+                  <td [class.low]="lowConfidence(c) && !row.ignored" [class.edited]="c.corrected_by_admin">
                     <input class="input" type="text" maxlength="200"
                       [attr.aria-label]="'Texto de ' + row.raw_name + ', ' + dayName(c.day)"
                       [value]="cellText(row, c)" [disabled]="!editable()"
@@ -145,10 +148,10 @@
                         <option [value]="m.code" [selected]="m.code === cellMutator(row, c)">{{ m.name }}</option>
                       }
                     </select>
-                    @if (lowConfidence(c)) {
+                    @if (lowConfidence(c) && !row.ignored) {
                       <span class="badge badge-warning">Baja confianza</span>
                     }
-                    @if (c.parse_error) {
+                    @if (c.parse_error && !row.ignored) {
                       <div class="parse-error">{{ c.parse_error }}</div>
                     }
                     @for (w of c.warnings; track $index) {

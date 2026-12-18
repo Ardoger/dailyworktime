@@ -226,6 +226,9 @@ go run ./cmd/dailyworktime admin set-telegram ana@example.org 123456789
 - Límites: 10 subidas por hora por admin y un tope diario de extracciones (`max_extractions_per_day` en
   `/api/admin/config/settings`, 20 por defecto, por día de la zona horaria configurada). Ambos responden `429` con
   `Retry-After`.
+- Zonas inactivas: el ajuste `include_inactive_zones` (mismo endpoint, opcional en el `PUT`, `false` por defecto) decide si
+  se publican también las filas de zonas inactivas. En `false` esas filas se ignoran (no se asignan, no se publican y no
+  cuentan para los conflictos); en `true` hay que asignar a todas las personas de la imagen.
 - `GET /api/admin/uploads` lista las 20 últimas y `GET /api/admin/uploads/{id}` da estado, semana y error.
 - `serve` arranca los workers de River y, al apagarse, les da el tiempo restante del apagado ordenado; los que no
   terminan se reintentan en el siguiente arranque. River UI no se incluye.

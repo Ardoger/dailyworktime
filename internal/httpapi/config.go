@@ -240,6 +240,8 @@ type settingsBody struct {
 	AMTo                  *int    `json:"am_to"`
 	// MaxExtractionsPerDay is optional in a PUT: absent keeps the current cap.
 	MaxExtractionsPerDay *int `json:"max_extractions_per_day"`
+	// IncludeInactiveZones is optional in a PUT too: absent keeps the current value.
+	IncludeInactiveZones *bool `json:"include_inactive_zones"`
 }
 
 // maxExtractionsCap bounds max_extractions_per_day.
@@ -250,6 +252,7 @@ func settingsResponse(s store.Settings) settingsBody {
 		Timezone: &s.Timezone, WeekCutoff: ptr(s.WeekCutoff.HHMM()),
 		ShortLunchMinutes: &s.ShortLunchMinutes, TentativeLunchMinutes: &s.TentativeLunchMinutes,
 		RestLimit: &s.RestLimit, AMFrom: &s.AMFrom, AMTo: &s.AMTo, MaxExtractionsPerDay: &s.MaxExtractionsPerDay,
+		IncludeInactiveZones: &s.IncludeInactiveZones,
 	}
 }
 
@@ -303,19 +306,24 @@ func (c *configAPI) putSettings(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, msg)
 		return
 	}
-	maxExtractions := b.MaxExtractionsPerDay
-	if maxExtractions == nil {
+	maxExtractions, includeInactive := b.MaxExtractionsPerDay, b.IncludeInactiveZones
+	if maxExtractions == nil || includeInactive == nil {
 		cur, err := c.st.Settings(r.Context())
 		if err != nil {
 			writeInternalError(w, r, err)
 			return
 		}
-		maxExtractions = &cur.MaxExtractionsPerDay
+		if maxExtractions == nil {
+			maxExtractions = &cur.MaxExtractionsPerDay
+		}
+		if includeInactive == nil {
+			includeInactive = &cur.IncludeInactiveZones
+		}
 	}
 	err := c.st.SetSettings(r.Context(), adminID(r), store.Settings{
 		Timezone: tz, WeekCutoff: cutoff, ShortLunchMinutes: *b.ShortLunchMinutes,
 		TentativeLunchMinutes: *b.TentativeLunchMinutes, RestLimit: *b.RestLimit, AMFrom: *b.AMFrom, AMTo: *b.AMTo,
-		MaxExtractionsPerDay: *maxExtractions,
+		MaxExtractionsPerDay: *maxExtractions, IncludeInactiveZones: *includeInactive,
 	})
 	if err != nil {
 		writeInternalError(w, r, err)

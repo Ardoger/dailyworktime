@@ -133,7 +133,7 @@ func newReviewEnvWith(t *testing.T, newcomer bool, mod func(*jobs.Config)) *revi
 	if err != nil {
 		t.Fatal(err)
 	}
-	workflow.Redraft(&ex, workflow.Names(emps), rules)
+	workflow.Redraft(&ex, workflow.Catalog{Employees: emps}, rules)
 	if err := env.st.CompleteExtraction(ctx, up.ID, ex); err != nil {
 		t.Fatal(err)
 	}

@@ -12,7 +12,7 @@ import {
   RulesService,
 } from '../../core/rules/rules.service';
 
-type SectionId = 'days' | 'lunch' | 'mutators' | 'statuses' | 'limits' | 'time';
+type SectionId = 'days' | 'lunch' | 'mutators' | 'statuses' | 'limits' | 'publishing' | 'time';
 
 interface SectionState {
   busy: boolean;
@@ -44,6 +44,7 @@ export class RulesPage implements OnInit {
     mutators: { busy: false, error: '', saved: false },
     statuses: { busy: false, error: '', saved: false },
     limits: { busy: false, error: '', saved: false },
+    publishing: { busy: false, error: '', saved: false },
     time: { busy: false, error: '', saved: false },
   });
 
@@ -57,6 +58,7 @@ export class RulesPage implements OnInit {
   protected readonly zoneLimits = signal<{ id: number; name: string; limit: number | null }[]>([]);
   protected readonly timezone = signal('');
   protected readonly cutoff = signal('');
+  protected readonly includeInactiveZones = signal(false);
   protected readonly mutators = signal<Mutator[]>([]);
   protected readonly newMutator = signal<MutatorInput>({ ...EMPTY_MUTATOR });
   protected readonly statuses = signal<CellStatus[]>([]);
@@ -112,6 +114,7 @@ export class RulesPage implements OnInit {
       this.restLimit.set(s.rest_limit);
       this.timezone.set(s.timezone);
       this.cutoff.set(s.week_cutoff);
+      this.includeInactiveZones.set(s.include_inactive_zones ?? false);
     }
     this.zoneLimits.set(this.rules.zones().map((z) => ({ id: z.id, name: z.name, limit: z.rest_limit })));
     this.mutators.set(this.rules.mutators().map((m) => ({ ...m })));
@@ -279,6 +282,12 @@ export class RulesPage implements OnInit {
         }
       }
     });
+  }
+
+  // ---- publishing ----
+
+  protected async savePublishing(): Promise<void> {
+    await this.run('publishing', () => this.rules.saveSettings({ include_inactive_zones: this.includeInactiveZones() }));
   }
 
   // ---- time zone and weekly cut-off ----

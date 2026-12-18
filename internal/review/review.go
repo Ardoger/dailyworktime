@@ -48,6 +48,23 @@ const (
 type Catalog struct {
 	Zones     []Zone
 	Employees []Employee
+	// IncludeInactiveZones keeps the rows of inactive zones in the conflicts;
+	// by default they are left out, as they are not published.
+	IncludeInactiveZones bool
+}
+
+// Ignores reports whether the rows of the zone id stay out of the conflicts:
+// the zone exists in the catalog and is inactive.
+func (c Catalog) Ignores(zoneID *int64) bool {
+	if c.IncludeInactiveZones || zoneID == nil {
+		return false
+	}
+	for _, z := range c.Zones {
+		if z.ID == *zoneID {
+			return !z.Active
+		}
+	}
+	return false
 }
 
 // Zone is a catalog zone.
@@ -160,7 +177,7 @@ func Merge(grid *extract.Grid, read *vision.Result, cat Catalog, rules schedule.
 		res.Rows = append(res.Rows, mergeRow(i, p, grid != nil, read != nil))
 	}
 	matchNames(res.Rows, cat)
-	res.Conflicts = draft(res.Rows, rules)
+	res.Conflicts = draft(res.Rows, rules, cat.Ignores)
 	return res
 }
 
@@ -456,20 +473,21 @@ func matchNames(rows []Row, cat Catalog) {
 
 // Redraft computes again the drafts and the conflicts of rows after the admin
 // corrected them. Every cell starts clean, so a corrected one does not keep a
-// stale reason.
-func Redraft(rows []Row, rules schedule.Rules) []Conflict {
+// stale reason. The rows of the zones ignores accepts stay out of the conflicts.
+func Redraft(rows []Row, rules schedule.Rules, ignores func(zoneID *int64) bool) []Conflict {
 	for i := range rows {
 		for j := range rows[i].Cells {
 			rows[i].Cells[j].ParseError, rows[i].Cells[j].Draft = "", nil
 		}
 	}
-	return draft(rows, rules)
+	return draft(rows, rules, ignores)
 }
 
 // draft evaluates every employee cell with the rules and computes the
 // conflicts of each zone. Cells that cannot be read keep their reason and
-// stay out of the conflicts.
-func draft(rows []Row, rules schedule.Rules) []Conflict {
+// stay out of the conflicts, and so do the rows of the zones ignores accepts
+// (their cells are still evaluated, to show them).
+func draft(rows []Row, rules schedule.Rules, ignores func(zoneID *int64) bool) []Conflict {
 	type group struct {
 		name  string
 		id    *int64
@@ -493,7 +511,7 @@ func draft(rows []Row, rules schedule.Rules) []Conflict {
 			c.Draft = &res
 			week.Days[d] = res
 		}
-		if r.ZoneName == "" {
+		if r.ZoneName == "" || ignores(r.ZoneID) {
 			continue
 		}
 		key := schedule.NormalizeName(r.ZoneName)

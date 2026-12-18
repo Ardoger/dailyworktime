@@ -398,6 +398,36 @@ func TestUploadHourlyLimitPerAdmin(t *testing.T) {
 	env.want(env.upload(pngOf(t, 3, 3, 3)), http.StatusCreated)
 }
 
+func TestSettingsIncludeInactiveZonesRoundTrip(t *testing.T) {
+	env := newUploadEnv(t, mexicoCity(t, 2026, time.December, 13, 17), nil)
+	const path = "/api/admin/config/settings"
+	read := func(rec *httptest.ResponseRecorder) bool {
+		t.Helper()
+		env.want(rec, http.StatusOK)
+		s := decodeBody[settingsBody](t, rec)
+		if s.IncludeInactiveZones == nil {
+			t.Fatal("include_inactive_zones is missing from the settings")
+		}
+		return *s.IncludeInactiveZones
+	}
+
+	if read(env.admin(http.MethodGet, path, "")) {
+		t.Fatal("include_inactive_zones must default to false")
+	}
+	settings := `{"timezone":"America/Mexico_City","week_cutoff":"20:00","short_lunch_minutes":30,` +
+		`"tentative_lunch_minutes":60,"rest_limit":2,"am_from":7,"am_to":11`
+	if !read(env.admin(http.MethodPut, path, settings+`,"include_inactive_zones":true}`)) {
+		t.Fatal("include_inactive_zones was not saved")
+	}
+	// A PUT without the field keeps the value.
+	if !read(env.admin(http.MethodPut, path, settings+`}`)) {
+		t.Fatal("a PUT without include_inactive_zones changed it")
+	}
+	if read(env.admin(http.MethodPut, path, settings+`,"include_inactive_zones":false}`)) {
+		t.Fatal("include_inactive_zones was not turned off")
+	}
+}
+
 func TestUploadDailyExtractionQuota(t *testing.T) {
 	env := newUploadEnv(t, mexicoCity(t, 2026, time.December, 13, 17), nil)
 
