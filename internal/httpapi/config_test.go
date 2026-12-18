@@ -381,6 +381,35 @@ func TestConfigZonesAndEmployees(t *testing.T) {
 	if !strings.Contains(employeeDelete.Body.String(), "Ángel O'Brien tiene horarios publicados: desactívalo en lugar de borrarlo.") {
 		t.Errorf("employee delete conflict = %s", employeeDelete.Body.String())
 	}
+
+	// A zone with no employees but with published schedule days is retained too.
+	ctx := context.Background()
+	held, err := env.st.CreateZone(ctx, nil, store.Zone{Name: "Zona con historial", Active: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mover, err := env.st.CreateEmployee(ctx, &env.authEnv.admin.ID, store.Employee{ZoneID: held.ID, DisplayName: "Mover", Active: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.st.SaveSchedule(ctx, store.NewSchedule{
+		WeekStart: time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC), Publish: true, Rules: []byte(`{}`),
+		Days: []store.ScheduleDay{{EmployeeID: mover.ID, ZoneID: held.ID, Position: 1, Date: time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC), Kind: "work"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	mover.ZoneID = zones[1].ID
+	if _, err := env.st.UpdateEmployee(ctx, &env.authEnv.admin.ID, mover); err != nil {
+		t.Fatal(err)
+	}
+	heldPath := "/api/admin/zones/" + strconv.FormatInt(held.ID, 10)
+	heldDelete := env.admin(http.MethodDelete, heldPath, "")
+	env.want(heldDelete, http.StatusConflict)
+	if !strings.Contains(heldDelete.Body.String(), "La zona Zona con historial tiene colaboradores u horarios publicados: desactívala en lugar de borrarla.") {
+		t.Errorf("zone delete conflict by schedule days = %s", heldDelete.Body.String())
+	}
+	env.want(env.admin(http.MethodGet, heldPath, ""), http.StatusOK)
+
 	removable, err := env.st.CreateEmployee(context.Background(), &env.authEnv.admin.ID, store.Employee{ZoneID: zones[1].ID, DisplayName: "Temporal", Active: true})
 	if err != nil {
 		t.Fatal(err)

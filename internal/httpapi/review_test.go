@@ -211,6 +211,39 @@ func quote(s string) string {
 	return string(b)
 }
 
+// A review that pointed at a deleted employee or zone keeps loading: the row
+// loses the reference and the problems ask to assign it again.
+func TestReviewSurvivesDeletingWhatItReferenced(t *testing.T) {
+	env := newReviewEnv(t, true)
+	ctx := context.Background()
+
+	// Employee: Andrea has no published history, so she can be deleted.
+	env.want(env.admin(http.MethodDelete, "/api/admin/employees/"+strconv.FormatInt(env.andrea.ID, 10), ""), http.StatusNoContent)
+	out := env.api(http.MethodGet, env.path(""), "", http.StatusOK)
+	if dig(t, out, "rows", 2, "employee_id") != nil {
+		t.Errorf("row of the deleted employee = %v, want no employee_id", dig(t, out, "rows", 2))
+	}
+	if len(dig(t, out, "problems").([]any)) == 0 {
+		t.Error("no problems after deleting an assigned employee: the row should ask for a reassignment")
+	}
+
+	// Zone: a zone without employees is assigned to the newcomer row, then deleted.
+	zone, err := env.st.CreateZone(ctx, nil, store.Zone{Name: "Zona temporal", Active: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	zid := strconv.FormatInt(zone.ID, 10)
+	env.api(http.MethodPut, env.path("/rows"), `{"rows":[{"row":3,"zone_id":`+zid+`}]}`, http.StatusOK)
+	env.want(env.admin(http.MethodDelete, "/api/admin/zones/"+zid, ""), http.StatusNoContent)
+	out = env.api(http.MethodGet, env.path(""), "", http.StatusOK)
+	if dig(t, out, "rows", 3, "zone_id") != nil {
+		t.Errorf("row of the deleted zone = %v, want no zone_id", dig(t, out, "rows", 3))
+	}
+	if len(dig(t, out, "problems").([]any)) == 0 {
+		t.Error("no problems after deleting an assigned zone")
+	}
+}
+
 func truncate(s string) string {
 	if len(s) > 200 {
 		return s[:200]

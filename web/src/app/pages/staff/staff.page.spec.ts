@@ -185,6 +185,7 @@ describe('StaffPage', () => {
     confirmDeleteButton().click();
     await settle();
     expect(el.querySelector('input[aria-label="Nombre de Ana"]')?.closest('tr')?.textContent).toContain('Ana tiene horarios publicados');
+    expect(el.querySelector('[role="dialog"]')).toBeNull();
   });
 
   it('deletes a zone after confirmation', async () => {
