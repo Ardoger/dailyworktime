@@ -8,6 +8,7 @@
     <button type="button" class="btn btn-sm" (click)="load()">Reintentar</button>
   </div>
 } @else if (detail(); as d) {
+  <div [attr.aria-busy]="publishing() !== ''">
   @if (!editable()) {
     <div class="alert alert-info" role="status">
       @if (d.status === 'failed') {
@@ -94,10 +95,10 @@
                   <span>Zona: {{ row.raw_name }}</span>
                   @if (row.proposal === 'new_zone') {
                     <span class="badge badge-warning">Zona nueva</span>
-                    <button type="button" class="btn btn-sm btn-primary" [disabled]="busy() || !editable()"
+                    <button type="button" class="btn btn-sm btn-primary" [disabled]="busy() || frozen()"
                       (click)="acceptProposal(row)">Crear zona «{{ row.raw_name }}»</button>
                   }
-                  <select class="select" [attr.aria-label]="'Zona de la fila ' + (row.row + 1)" [disabled]="busy() || !editable()"
+                  <select class="select" [attr.aria-label]="'Zona de la fila ' + (row.row + 1)" [disabled]="busy() || frozen()"
                     (change)="assignZone(row, value($event))">
                     <option value="" [selected]="row.zone_id === null">Asignar a una zona…</option>
                     @for (z of activeZones(); track z.id) {
@@ -121,11 +122,11 @@
                   }
                   @if (row.proposal === 'new_employee') {
                     <span class="badge badge-warning">Nombre nuevo</span>
-                    <button type="button" class="btn btn-sm btn-primary" [disabled]="busy() || !editable()"
+                    <button type="button" class="btn btn-sm btn-primary" [disabled]="busy() || frozen()"
                       (click)="acceptProposal(row)">Aceptar como nuevo</button>
                   }
                   <select class="select" [attr.aria-label]="'Colaborador de la fila ' + (row.row + 1)"
-                    [disabled]="busy() || !editable()" (change)="assignEmployee(row, value($event))">
+                    [disabled]="busy() || frozen()" (change)="assignEmployee(row, value($event))">
                     <option value="" [selected]="row.employee_id === null">Asignar a…</option>
                     @for (e of employeesFor(row); track e.id) {
                       <option [value]="e.id" [selected]="e.id === row.employee_id">{{ e.name }}</option>
@@ -139,10 +140,10 @@
                   <td [class.low]="lowConfidence(c) && !row.ignored" [class.edited]="c.corrected_by_admin">
                     <input class="input" type="text" maxlength="200"
                       [attr.aria-label]="'Texto de ' + row.raw_name + ', ' + dayName(c.day)"
-                      [value]="cellText(row, c)" [disabled]="!editable()"
+                      [value]="cellText(row, c)" [disabled]="frozen()"
                       (input)="editCell(row, c, { text: value($event) })" />
                     <select class="select" [attr.aria-label]="'Mutador de ' + row.raw_name + ', ' + dayName(c.day)"
-                      [disabled]="!editable()" (change)="editCell(row, c, { mutator: value($event) })">
+                      [disabled]="frozen()" (change)="editCell(row, c, { mutator: value($event) })">
                       <option value="" [selected]="cellMutator(row, c) === ''">Sin mutador</option>
                       @for (m of activeMutators(); track m.id) {
                         <option [value]="m.code" [selected]="m.code === cellMutator(row, c)">{{ m.name }}</option>
@@ -214,7 +215,7 @@
 
   @if (editable()) {
     <div class="publish-bar">
-      <button type="button" class="btn btn-primary" [disabled]="!canPublish()" (click)="askPublish()">Publicar</button>
+      <button type="button" class="btn btn-primary" [disabled]="!canPublish() || publishing() !== ''" (click)="askPublish()">Publicar</button>
       @if (d.problems.length > 0) {
         <span class="text-muted">Resuelve los pendientes para publicar.</span>
       } @else if (dirty()) {
@@ -239,6 +240,15 @@
           <button type="button" class="btn" (click)="cancelPublish()">Cancelar</button>
           <button type="button" class="btn btn-primary" (click)="publish()">Publicar</button>
         </div>
+      </div>
+    </div>
+  }
+  </div>
+  @if (publishing() !== '') {
+    <div class="publishing-overlay">
+      <div class="card publishing-card" role="status" aria-live="polite">
+        <span class="spinner" aria-hidden="true"></span>
+        <p>{{ publishing() }}</p>
       </div>
     </div>
   }

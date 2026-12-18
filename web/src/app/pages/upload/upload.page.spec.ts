@@ -2,6 +2,7 @@ import { ComponentFixture, TestBed, fakeAsync, flushMicrotasks, tick } from '@an
 import { provideRouter } from '@angular/router';
 
 import { ApiError } from '../../core/api/api-error';
+import { PublishNoticeService } from '../../core/uploads/publish-notice.service';
 import { UploadDetail, UploadSummary, UploadsService } from '../../core/uploads/uploads.service';
 import { UploadPage } from './upload.page';
 
@@ -66,6 +67,26 @@ describe('UploadPage', () => {
     expect(status.textContent).toContain('Lista para revisar');
     expect(status.querySelector('a')?.getAttribute('href')).toBe('/admin/revision/5');
     expect(service.get).toHaveBeenCalledTimes(2);
+  }));
+
+  it('shows the publish notice once and not again on the next visit', fakeAsync(() => {
+    TestBed.inject(PublishNoticeService).set('Semana del 2026-12-07 al 2026-12-13 publicada. Los colaboradores con cambios recibirán su aviso.');
+    fixture.detectChanges();
+    flushMicrotasks();
+    const alert = el.querySelector('.alert-success')!;
+    expect(alert.getAttribute('role')).toBe('status');
+    expect(alert.textContent).toContain('Semana del 2026-12-07 al 2026-12-13 publicada');
+
+    const again = TestBed.createComponent(UploadPage);
+    again.detectChanges();
+    flushMicrotasks();
+    expect(again.nativeElement.querySelector('.alert-success')).toBeNull();
+  }));
+
+  it('shows no success notice when nothing was published', fakeAsync(() => {
+    fixture.detectChanges();
+    flushMicrotasks();
+    expect(el.querySelector('.alert-success')).toBeNull();
   }));
 
   it('refuses a file that is not an image or exceeds 10 MB without calling the server', fakeAsync(() => {
