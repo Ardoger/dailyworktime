@@ -53,6 +53,10 @@ describe('StaffPage', () => {
     return Array.from(el.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent?.trim() === text)!;
   }
 
+  function confirmDeleteButton(): HTMLButtonElement {
+    return el.querySelector<HTMLButtonElement>('[role="dialog"] .modal-footer button.btn-primary')!;
+  }
+
   beforeEach(async () => {
     catalog = jasmine.createSpyObj<CatalogService>('CatalogService', [
       'load',
@@ -178,7 +182,7 @@ describe('StaffPage', () => {
     fixture.detectChanges();
     expect(el.querySelector('[role="dialog"]')?.textContent).toContain('¿Eliminar a Ana?');
     expect(el.querySelector('[role="dialog"]')?.textContent).toContain('vinculación activa de Telegram');
-    button('Eliminar').click();
+    confirmDeleteButton().click();
     await settle();
     expect(el.querySelector('input[aria-label="Nombre de Ana"]')?.closest('tr')?.textContent).toContain('Ana tiene horarios publicados');
   });
@@ -189,8 +193,20 @@ describe('StaffPage', () => {
     row.querySelectorAll('button')[1].click();
     fixture.detectChanges();
     expect(el.querySelector('[role="dialog"]')?.textContent).toContain('Solo se puede si no tiene colaboradores');
-    button('Eliminar').click();
+    confirmDeleteButton().click();
     await settle();
     expect(catalog.deleteZone).toHaveBeenCalledWith(1);
+    expect(el.querySelector('input[aria-label="Nombre de la zona Zona 1"]')).toBeNull();
+  });
+
+  it('removes an employee row after successful confirmation', async () => {
+    catalog.deleteEmployee.and.resolveTo();
+    const row = el.querySelector('input[aria-label="Nombre de Ana"]')!.closest('tr')!;
+    row.querySelectorAll('button')[1].click();
+    fixture.detectChanges();
+    confirmDeleteButton().click();
+    await settle();
+    expect(catalog.deleteEmployee).toHaveBeenCalledWith(4);
+    expect(el.querySelector('input[aria-label="Nombre de Ana"]')).toBeNull();
   });
 });
