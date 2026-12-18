@@ -370,7 +370,7 @@ func TestConfigZonesAndEmployees(t *testing.T) {
 	env.want(env.admin(http.MethodGet, ep+"?zone_id=1%20OR%201=1", ""), 400)
 	env.want(env.admin(http.MethodGet, ep+"?active=maybe", ""), 400)
 	env.want(env.admin(http.MethodDelete, ep+"/999999", ""), http.StatusNotFound)
-	if err := env.st.SaveSchedule(context.Background(), store.NewSchedule{
+	if _, err := env.st.SaveSchedule(context.Background(), store.NewSchedule{
 		WeekStart: time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC), Publish: true, Rules: []byte(`{}`),
 		Days: []store.ScheduleDay{{EmployeeID: e.ID, ZoneID: e.ZoneID, Position: 1, Date: time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC), Kind: "work"}},
 	}); err != nil {
@@ -381,7 +381,7 @@ func TestConfigZonesAndEmployees(t *testing.T) {
 	if !strings.Contains(employeeDelete.Body.String(), "Ángel O'Brien tiene horarios publicados: desactívalo en lugar de borrarlo.") {
 		t.Errorf("employee delete conflict = %s", employeeDelete.Body.String())
 	}
-	removable, err := env.st.CreateEmployee(context.Background(), nil, store.Employee{ZoneID: zones[1].ID, DisplayName: "Temporal", Active: true})
+	removable, err := env.st.CreateEmployee(context.Background(), &env.authEnv.admin.ID, store.Employee{ZoneID: zones[1].ID, DisplayName: "Temporal", Active: true})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -16,9 +16,9 @@ var (
 	// ErrInvalidRef is returned when a row points to one that does not exist.
 	ErrInvalidRef = errors.New("referenced row does not exist")
 	// ErrProtected is returned when a built-in row (status D or V) may not be removed or recoded.
-	ErrProtected  = errors.New("protected row")
+	ErrProtected = errors.New("protected row")
 	// ErrReferenced is returned when a zone or employee still has employees or published schedules.
-	ErrReferenced =errors.New("row has published history")
+	ErrReferenced = errors.New("row has published history")
 )
 
 // Setting keys of the settings table.
