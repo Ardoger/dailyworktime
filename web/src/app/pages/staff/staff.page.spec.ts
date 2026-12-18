@@ -60,6 +60,8 @@ describe('StaffPage', () => {
       'updateZone',
       'createEmployee',
       'updateEmployee',
+      'deleteZone',
+      'deleteEmployee',
     ]);
     const c = catalog as unknown as Record<string, unknown>;
     c['zones'] = signal(zones);
@@ -167,5 +169,28 @@ describe('StaffPage', () => {
     await settle();
     expect(catalog.updateEmployee).toHaveBeenCalledWith(4, jasmine.objectContaining({ active: false, aliases: ['Anita'] }));
     expect(el.querySelector('.alert-danger')?.textContent).toContain('el nombre es obligatorio');
+  });
+
+  it('confirms deletion and reports a server conflict beside the employee', async () => {
+    catalog.deleteEmployee.and.rejectWith(new ApiError(409, 'Error 409: Ana tiene horarios publicados'));
+    const row = el.querySelector('input[aria-label="Nombre de Ana"]')!.closest('tr')!;
+    row.querySelectorAll('button')[1].click();
+    fixture.detectChanges();
+    expect(el.querySelector('[role="dialog"]')?.textContent).toContain('¿Eliminar a Ana?');
+    expect(el.querySelector('[role="dialog"]')?.textContent).toContain('vinculación activa de Telegram');
+    button('Eliminar').click();
+    await settle();
+    expect(el.querySelector('input[aria-label="Nombre de Ana"]')?.closest('tr')?.textContent).toContain('Ana tiene horarios publicados');
+  });
+
+  it('deletes a zone after confirmation', async () => {
+    catalog.deleteZone.and.resolveTo();
+    const row = el.querySelector('input[aria-label="Nombre de la zona Zona 1"]')!.closest('tr')!;
+    row.querySelectorAll('button')[1].click();
+    fixture.detectChanges();
+    expect(el.querySelector('[role="dialog"]')?.textContent).toContain('Solo se puede si no tiene colaboradores');
+    button('Eliminar').click();
+    await settle();
+    expect(catalog.deleteZone).toHaveBeenCalledWith(1);
   });
 });

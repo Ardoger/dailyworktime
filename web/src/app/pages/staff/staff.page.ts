@@ -51,6 +51,20 @@ export class StaffPage implements OnInit {
   protected readonly pending = signal<TelegramLink[]>([]);
   protected readonly linked = signal<TelegramLink[]>([]);
   protected readonly linkError = signal('');
+  protected readonly deleting = signal<{ kind: 'zone' | 'employee'; id: number; name: string } | null>(null);
+  protected readonly rowErrors = signal<Record<string, string>>({});
+
+  protected askDelete(kind: 'zone' | 'employee', id: number, name: string): void { this.deleting.set({ kind, id, name }); }
+  protected async confirmDelete(): Promise<void> {
+    const item = this.deleting(); if (!item) return;
+    this.busy.set(true);
+    try {
+      if (item.kind === 'zone') { await this.catalog.deleteZone(item.id); this.zones.update((xs) => xs.filter((x) => x.id !== item.id)); }
+      else { await this.catalog.deleteEmployee(item.id); this.employees.update((xs) => xs.filter((x) => x.id !== item.id)); }
+      this.deleting.set(null);
+    } catch (err) { this.rowErrors.update((xs) => ({ ...xs, [`${item.kind}-${item.id}`]: errorMessage(err) })); }
+    finally { this.busy.set(false); }
+  }
 
   ngOnInit(): void {
     void this.load();

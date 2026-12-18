@@ -58,7 +58,8 @@ Todo cuelga de `/api`. Sesión por cookie; las peticiones que mutan llevan `X-XS
 - Admin, renders: `GET /admin/weeks/{start}/employees/{file}` (PNG) y `GET /admin/weeks/{start}/export.zip`.
 - Admin, vínculos: `GET /admin/links`, `POST /admin/links/{id}/approve|reject|revoke`.
 - Admin, catálogos: `/admin/config/day-rules`, `/admin/config/settings`, `/admin/config/mutators`,
-  `/admin/config/statuses`, `/admin/zones` y `/admin/employees`.
+  `/admin/config/statuses`, `/admin/zones` y `/admin/employees`. `DELETE /api/admin/zones/{id}` y
+  `DELETE /api/admin/employees/{id}` eliminan solo registros sin historial publicado; si tienen referencias responden 409.
 - Colaborador: `GET /me/schedule?week=current|next` y `GET /me/schedule.png` (este último solo con el render activo).
 - Sin sesión `401`; con otro rol `403`.
 

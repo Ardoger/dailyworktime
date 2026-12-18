@@ -47,11 +47,13 @@ func (c *configAPI) routes(r chi.Router) {
 	r.Post("/zones", c.createZone)
 	r.Get("/zones/{id}", c.getZone)
 	r.Put("/zones/{id}", c.updateZone)
+	r.Delete("/zones/{id}", c.deleteZone)
 
 	r.Get("/employees", c.listEmployees)
 	r.Post("/employees", c.createEmployee)
 	r.Get("/employees/{id}", c.getEmployee)
 	r.Put("/employees/{id}", c.updateEmployee)
+	r.Delete("/employees/{id}", c.deleteEmployee)
 }
 
 // ---- shared helpers ----
@@ -83,6 +85,7 @@ type storeMsgs struct {
 	duplicate  string
 	invalidRef string
 	protected  string
+	conflict   string
 }
 
 // storeFail answers a store error: known ones with their message, the rest as 500.
@@ -96,6 +99,8 @@ func storeFail(w http.ResponseWriter, r *http.Request, err error, m storeMsgs) {
 		badRequest(w, m.invalidRef)
 	case errors.Is(err, store.ErrProtected) && m.protected != "":
 		badRequest(w, m.protected)
+	case errors.Is(err, store.ErrReferenced) && m.conflict != "":
+		writeError(w, http.StatusConflict, m.conflict)
 	default:
 		writeInternalError(w, r, err)
 	}
@@ -726,6 +731,25 @@ func (c *configAPI) updateZone(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+func (c *configAPI) deleteZone(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	z, err := c.st.Zone(r.Context(), id)
+	if err != nil {
+		storeFail(w, r, err, zoneMsgs)
+		return
+	}
+	msgs := zoneMsgs
+	msgs.conflict = "La zona " + z.Name + " tiene colaboradores u horarios publicados: desactívala en lugar de borrarla."
+	if err := c.st.DeleteZone(r.Context(), adminID(r), id); err != nil {
+		storeFail(w, r, err, msgs)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // ---- employees ----
 
 const maxAliases = 10
@@ -898,4 +922,23 @@ func (c *configAPI) updateEmployee(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func (c *configAPI) deleteEmployee(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	e, err := c.st.Employee(r.Context(), id)
+	if err != nil {
+		storeFail(w, r, err, employeeMsgs)
+		return
+	}
+	msgs := employeeMsgs
+	msgs.conflict = e.DisplayName + " tiene horarios publicados: desactívalo en lugar de borrarlo."
+	if err := c.st.DeleteEmployee(r.Context(), adminID(r), id); err != nil {
+		storeFail(w, r, err, msgs)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

@@ -33,7 +33,9 @@
                 <input type="checkbox" [attr.aria-label]="'Zona activa ' + z.name" [checked]="z.active"
                   (change)="setZone(z.id, { active: checked($event) })" />
               </td>
-              <td><button type="button" class="btn btn-sm btn-primary" [disabled]="busy()" (click)="saveZone(z)">Guardar</button></td>
+              <td><button type="button" class="btn btn-sm btn-primary" [disabled]="busy()" (click)="saveZone(z)">Guardar</button>
+                <button type="button" class="btn btn-sm" [disabled]="busy()" (click)="askDelete('zone', z.id, z.name)">Eliminar</button>
+                @if (rowErrors()['zone-' + z.id]) { <p role="alert">{{ rowErrors()['zone-' + z.id] }}</p> }</td>
             </tr>
           }
           <tr class="new-row">
@@ -103,7 +105,9 @@
                   <span class="text-muted">—</span>
                 }
               </td>
-              <td><button type="button" class="btn btn-sm btn-primary" [disabled]="busy()" (click)="saveEmployee(e)">Guardar</button></td>
+              <td><button type="button" class="btn btn-sm btn-primary" [disabled]="busy()" (click)="saveEmployee(e)">Guardar</button>
+                <button type="button" class="btn btn-sm" [disabled]="busy()" (click)="askDelete('employee', e.id, e.display_name)">Eliminar</button>
+                @if (rowErrors()['employee-' + e.id]) { <p role="alert">{{ rowErrors()['employee-' + e.id] }}</p> }</td>
             </tr>
           }
           <tr class="new-row">
@@ -212,4 +216,14 @@
       </div>
     }
   </section>
+}
+
+@if (deleting(); as item) {
+  <div class="modal-backdrop"><div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="delete-title">
+    <div class="modal-header"><h2 id="delete-title">Confirmar eliminación</h2></div>
+    <div class="modal-body"><p>@if (item.kind === 'zone') { ¿Eliminar la zona {{ item.name }}? Solo se puede si no tiene colaboradores ni horarios publicados. }
+      @else { ¿Eliminar a {{ item.name }}? Solo se puede si no tiene horarios publicados. Si tiene una vinculación activa de Telegram, también se eliminará. }</p></div>
+    <div class="modal-footer"><button type="button" class="btn" (click)="deleting.set(null)">Cancelar</button>
+      <button type="button" class="btn btn-primary" [disabled]="busy()" (click)="confirmDelete()">Eliminar</button></div>
+  </div></div>
 }
