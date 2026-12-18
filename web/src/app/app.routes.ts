@@ -48,8 +48,8 @@ export const routes: Routes = [
   },
   {
     path: 'admin/subir',
-    title: 'Subir · Horarios',
-    data: { breadcrumb: 'Subir' },
+    title: 'Subir / Revisar · Horarios',
+    data: { breadcrumb: 'Subir / Revisar' },
     canActivate: [adminGuard],
     loadComponent: () => import('./pages/upload/upload.page').then((m) => m.UploadPage),
   },

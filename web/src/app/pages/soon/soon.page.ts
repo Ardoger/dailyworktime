@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 
 const SECTIONS: Readonly<Record<string, string>> = {
-  subir: 'Subir',
+  subir: 'Subir / Revisar',
   semanas: 'Semanas',
   colaboradores: 'Colaboradores',
   reglas: 'Reglas',
