@@ -58,7 +58,8 @@ func TestSeedRunsOnce(t *testing.T) {
 }
 
 func TestSettingsAndDayRulesRoundTrip(t *testing.T) {
-	st := store.New(storetest.Pool(t))
+	pool := storetest.Pool(t)
+	st := store.New(pool)
 	ctx := context.Background()
 	admin, err := st.CreateAdmin(ctx, "ana@example.org", "$argon2id$x")
 	if err != nil {
@@ -66,12 +67,20 @@ func TestSettingsAndDayRulesRoundTrip(t *testing.T) {
 	}
 
 	want := store.Settings{Timezone: "America/Monterrey", WeekCutoff: schedule.At(18, 30), ShortLunchMinutes: 45,
-		TentativeLunchMinutes: 90, RestLimit: 3, AMFrom: 6, AMTo: 10}
+		TentativeLunchMinutes: 90, RestLimit: 3, AMFrom: 6, AMTo: 10, IncludeInactiveZones: true}
 	if err := st.SetSettings(ctx, &admin.ID, want); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := st.Settings(ctx); err != nil || got != want {
 		t.Errorf("Settings = %+v, %v", got, err)
+	}
+
+	// A database seeded before the setting existed reads it as false.
+	if _, err := pool.Exec(ctx, "DELETE FROM settings WHERE key = 'include_inactive_zones'"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := st.Settings(ctx); err != nil || got.IncludeInactiveZones {
+		t.Errorf("missing include_inactive_zones = %+v, %v", got, err)
 	}
 
 	days, _ := st.DayRules(ctx)

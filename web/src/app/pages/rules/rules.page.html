@@ -226,6 +226,25 @@
     </button>
   </section>
 
+  <!-- Publicación -->
+  <section class="card" aria-labelledby="sec-publishing">
+    <h2 id="sec-publishing" class="card-title">Publicación</h2>
+    <div class="form-field">
+      <label for="include-inactive-zones">
+        <input id="include-inactive-zones" type="checkbox" [checked]="includeInactiveZones()"
+          (change)="includeInactiveZones.set(checked($event))" />
+        Publicar también las zonas inactivas
+      </label>
+      <p class="form-hint">
+        Si está marcada, hay que asignar a todas las personas de la imagen, también las de zonas inactivas, y se publican todas.
+      </p>
+    </div>
+    <ng-container *ngTemplateOutlet="feedback; context: { st: states().publishing }" />
+    <button type="button" class="btn btn-primary" [disabled]="states().publishing.busy" (click)="savePublishing()">
+      {{ states().publishing.busy ? 'Guardando…' : 'Guardar publicación' }}
+    </button>
+  </section>
+
   <!-- Zona horaria y corte -->
   <section class="card" aria-labelledby="sec-time">
     <h2 id="sec-time" class="card-title">Zona horaria y corte semanal</h2>

@@ -41,6 +41,8 @@ export interface ReviewRow {
   proposal: '' | 'new_zone' | 'new_employee' | string;
   warnings: string[];
   cells: ReviewCell[];
+  /** A row of an inactive zone that is not published (the include_inactive_zones setting is off). */
+  ignored?: boolean;
 }
 
 interface ReviewConflict {

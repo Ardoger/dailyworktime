@@ -35,6 +35,10 @@
   td.edited {
     background: var(--color-success-soft);
   }
+
+  tr.ignored {
+    opacity: 0.55;
+  }
 }
 
 .zone-row th {

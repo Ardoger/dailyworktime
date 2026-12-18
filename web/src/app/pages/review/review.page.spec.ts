@@ -120,6 +120,29 @@ describe('ReviewPage', () => {
     expect(options).not.toContain('Viejo');
   });
 
+  it('shows the ignored rows of inactive zones dimmed, with their label, and still lets publish', async () => {
+    const d = detail({ conflicts: [] });
+    d.rows[0].warnings = ['La zona Zona 1 está inactiva: sus filas no se publican.'];
+    d.rows[1].ignored = true;
+    uploads.get.and.resolveTo(d);
+    await (fixture.componentInstance as unknown as { load(): Promise<void> }).load();
+    await settle();
+
+    const row = el.querySelector('tr.ignored');
+    expect(row).not.toBeNull();
+    expect(row?.textContent).toContain('No se publica (zona inactiva)');
+    expect(row?.querySelector('.badge-warning')?.textContent).toContain('Nombre nuevo');
+    expect(row?.textContent).not.toContain('Baja confianza');
+    expect(row?.querySelectorAll('td.low').length).toBe(0);
+    expect(el.textContent).toContain('sus filas no se publican');
+    expect(button('Publicar').disabled).toBeFalse();
+  });
+
+  it('shows the rows of active zones as usual', () => {
+    expect(el.querySelector('tr.ignored')).toBeNull();
+    expect(el.textContent).not.toContain('No se publica (zona inactiva)');
+  });
+
   it('edits a cell and saves only that correction', async () => {
     const edited = detail();
     edited.rows[1].cells[0].raw_text = '10:00 / 3:00';

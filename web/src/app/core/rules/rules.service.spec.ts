@@ -13,6 +13,7 @@ const SETTINGS: Settings = {
   rest_limit: 2,
   am_from: 7,
   am_to: 11,
+  include_inactive_zones: false,
 };
 
 describe('RulesService', () => {

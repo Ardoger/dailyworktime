@@ -29,6 +29,7 @@ const (
 	keyAMFrom                = "am_from"
 	keyAMTo                  = "am_to"
 	keyMaxExtractions        = "max_extractions_per_day"
+	keyIncludeInactiveZones  = "include_inactive_zones"
 	// keyDefaultsSeeded marks that SeedDefaults already ran, so rows an
 	// admin deletes later are not brought back.
 	keyDefaultsSeeded = "defaults_seeded"
@@ -46,6 +47,9 @@ type Settings struct {
 	// MaxExtractionsPerDay caps the uploads sent to extraction per local
 	// day (the cost of the vision calls); 0 stops them.
 	MaxExtractionsPerDay int
+	// IncludeInactiveZones publishes the rows of inactive zones too, which
+	// then have to be assigned; false (the default) ignores them.
+	IncludeInactiveZones bool
 }
 
 // DayRule holds the entry times of one day of the week (1 = Monday).
@@ -100,6 +104,7 @@ func settingValues(st Settings) map[string]any {
 		keyAMFrom:                st.AMFrom,
 		keyAMTo:                  st.AMTo,
 		keyMaxExtractions:        st.MaxExtractionsPerDay,
+		keyIncludeInactiveZones:  st.IncludeInactiveZones,
 	}
 }
 
@@ -165,6 +170,12 @@ func loadSettings(ctx context.Context, q queryer) (Settings, error) {
 	if v, ok := raw[keyMaxExtractions]; ok {
 		if err := json.Unmarshal(v, &st.MaxExtractionsPerDay); err != nil {
 			return Settings{}, fmt.Errorf("setting %s: %w", keyMaxExtractions, err)
+		}
+	}
+	// Optional too: a missing key means false.
+	if v, ok := raw[keyIncludeInactiveZones]; ok {
+		if err := json.Unmarshal(v, &st.IncludeInactiveZones); err != nil {
+			return Settings{}, fmt.Errorf("setting %s: %w", keyIncludeInactiveZones, err)
 		}
 	}
 	return st, nil

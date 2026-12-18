@@ -48,6 +48,7 @@ type uploadStore interface {
 	TransitionUpload(ctx context.Context, id int64, from []string, to, errMsg string) error
 	Upload(ctx context.Context, id int64) (store.Upload, error)
 	LoadRules(ctx context.Context) (schedule.Rules, error)
+	Settings(ctx context.Context) (store.Settings, error)
 	Zones(ctx context.Context) ([]store.Zone, error)
 	Employees(ctx context.Context, f store.EmployeeFilter) ([]store.Employee, error)
 	CompleteExtraction(ctx context.Context, id int64, ex store.Extraction) error
@@ -212,7 +213,11 @@ func (w *extractWorker) catalog(ctx context.Context) (review.Catalog, error) {
 	if err != nil {
 		return review.Catalog{}, err
 	}
-	var cat review.Catalog
+	st, err := w.store.Settings(ctx)
+	if err != nil {
+		return review.Catalog{}, err
+	}
+	cat := review.Catalog{IncludeInactiveZones: st.IncludeInactiveZones}
 	for _, z := range zones {
 		cat.Zones = append(cat.Zones, review.Zone{ID: z.ID, Name: z.Name, Active: z.Active})
 	}
