@@ -14,7 +14,7 @@ describe('SidebarComponent', () => {
     const el: HTMLElement = fixture.nativeElement;
 
     const labels = Array.from(el.querySelectorAll('.nav .label')).map((n) => n.textContent?.trim());
-    expect(labels).toEqual(['Inicio', 'Subir', 'Semanas', 'Colaboradores', 'Reglas']);
+    expect(labels).toEqual(['Inicio', 'Subir / Revisar','Semanas', 'Colaboradores', 'Reglas']);
 
     const hrefs = Array.from(el.querySelectorAll<HTMLAnchorElement>('.nav a')).map((a) => a.getAttribute('href'));
     expect(hrefs).toEqual([

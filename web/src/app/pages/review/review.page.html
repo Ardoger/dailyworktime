@@ -90,7 +90,7 @@
         <tbody>
           @for (row of d.rows; track row.row) {
             @if (row.kind === 'zone') {
-              <tr class="zone-row">
+              <tr class="zone-row" [class.proposal]="row.proposal === 'new_zone'">
                 <th scope="row" colspan="8">
                   <span>Zona: {{ row.raw_name }}</span>
                   @if (row.proposal === 'new_zone') {
@@ -111,7 +111,7 @@
                 </th>
               </tr>
             } @else if (row.kind === 'employee') {
-              <tr [class.ignored]="row.ignored">
+              <tr [class.ignored]="row.ignored" [class.proposal]="row.proposal === 'new_employee' && !row.ignored">
                 <th scope="row" class="name-cell">
                   <div class="raw-name">{{ row.raw_name }}</div>
                   @if (row.zone_name) {

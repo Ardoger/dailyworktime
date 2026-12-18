@@ -39,6 +39,20 @@
   tr.ignored {
     opacity: 0.55;
   }
+
+  // Whole-row highlight for rows proposing a new employee or zone. Low/edited cells keep their own
+  // background; low cells get an inset outline so they still stand out against the highlight.
+  tr.proposal > :where(th, td):not(.low, .edited) {
+    background: var(--color-warning-soft);
+  }
+
+  tr.proposal > :first-child {
+    border-left: 6px solid var(--color-warning);
+  }
+
+  tr.proposal > td.low {
+    box-shadow: inset 0 0 0 2px var(--color-warning);
+  }
 }
 
 .zone-row th {

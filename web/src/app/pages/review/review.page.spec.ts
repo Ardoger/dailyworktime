@@ -142,6 +142,19 @@ describe('ReviewPage', () => {
     expect(button('Publicar').disabled).toBeFalse();
   });
 
+  it('highlights the whole row of a proposal and not the ignored one', async () => {
+    expect(el.querySelector('tr.proposal')?.textContent).toContain('Nombre nuevo');
+    expect(el.querySelector('tr.zone-row.proposal')).toBeNull();
+
+    const d = detail({ conflicts: [] });
+    d.rows[1].ignored = true;
+    uploads.get.and.resolveTo(d);
+    await (fixture.componentInstance as unknown as { load(): Promise<void> }).load();
+    await settle();
+    expect(el.querySelector('tr.ignored')).not.toBeNull();
+    expect(el.querySelector('tr.proposal')).toBeNull();
+  });
+
   it('shows the rows of active zones as usual', () => {
     expect(el.querySelector('tr.ignored')).toBeNull();
     expect(el.textContent).not.toContain('No se publica (zona inactiva)');
