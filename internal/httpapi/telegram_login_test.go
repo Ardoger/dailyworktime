@@ -336,9 +336,10 @@ func TestTelegramConfigEndpoint(t *testing.T) {
 }
 
 // TestCSPAllowsOnlyTheTelegramWidget checks the policy of the SPA and the
-// API: the only third-party origins are telegram-widget.js (script-src) and
-// the oauth.telegram.org popup's fallback request (connect-src), exact and
-// over HTTPS; no frames, no unsafe-eval, nothing unsafe.
+// API: the only third-party origins are telegram-widget.js (script-src, plus
+// connect-src for the service worker's fetch) and the oauth.telegram.org
+// popup's fallback request (connect-src), exact and over HTTPS; no frames, no
+// unsafe-eval, nothing unsafe.
 func TestCSPAllowsOnlyTheTelegramWidget(t *testing.T) {
 	h := uiRouter(testFS())
 	for _, path := range []string{"/", "/entrar", "/api/health"} {
@@ -351,7 +352,7 @@ func TestCSPAllowsOnlyTheTelegramWidget(t *testing.T) {
 		if frame := directives["frame-src"]; !slices.Equal(frame, []string{"'none'"}) {
 			t.Errorf("%s: frame-src = %v", path, frame)
 		}
-		if conn := directives["connect-src"]; !slices.Equal(conn, []string{"'self'", "https://oauth.telegram.org"}) {
+		if conn := directives["connect-src"]; !slices.Equal(conn, []string{"'self'", "https://oauth.telegram.org", "https://telegram.org"}) {
 			t.Errorf("%s: connect-src = %v", path, conn)
 		}
 		if fa := directives["frame-ancestors"]; !slices.Equal(fa, []string{"'none'"}) {
@@ -363,7 +364,7 @@ func TestCSPAllowsOnlyTheTelegramWidget(t *testing.T) {
 				if strings.Contains(v, "*") || strings.Contains(v, "unsafe") || v == "https:" || v == "http:" {
 					t.Errorf("%s: %s allows %q", path, name, v)
 				}
-				if third && !(name == "script-src" && v == "https://telegram.org") && !(name == "connect-src" && v == "https://oauth.telegram.org") {
+				if third && !(name == "script-src" && v == "https://telegram.org") && !(name == "connect-src" && (v == "https://oauth.telegram.org" || v == "https://telegram.org")) {
 					t.Errorf("%s: %s allows the third party %q", path, name, v)
 				}
 			}

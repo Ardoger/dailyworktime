@@ -19,8 +19,10 @@ const (
 )
 
 // Exact origins of the Telegram sign-in of /entrar: the telegram-widget.js
-// script, whose Telegram.Login.auth opens the oauth.telegram.org popup and,
-// if the popup closes without answering, asks that origin for the result.
+// script (in both script-src and connect-src, because the Angular service
+// worker intercepts the <script> request and forwards it via fetch()), whose
+// Telegram.Login.auth opens the oauth.telegram.org popup and, if the popup
+// closes without answering, asks that origin for the result.
 // They are the only third parties the CSP allows. There is no iframe: the
 // page draws its own button, so data-onauth (which the script would turn
 // into code with new Function) is never used and no unsafe-eval is needed.
@@ -37,7 +39,7 @@ func contentSecurityPolicy(script, style []string) string {
 		return strings.Join(slices.Concat([]string{"'self'"}, extra, more), " ")
 	}
 	return "default-src 'self'; script-src " + src(script, telegramWidgetScriptOrigin) + "; " +
-		"style-src " + src(style) + "; img-src 'self' data: blob:; connect-src 'self' " + telegramOAuthOrigin + "; " +
+		"style-src " + src(style) + "; img-src 'self' data: blob:; connect-src 'self' " + telegramOAuthOrigin + " " + telegramWidgetScriptOrigin + "; " +
 		"font-src 'self'; frame-src 'none'; frame-ancestors 'none'; " +
 		"worker-src 'self'; manifest-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'"
 }
