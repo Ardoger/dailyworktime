@@ -346,13 +346,13 @@ func TestCSPAllowsOnlyTheTelegramWidget(t *testing.T) {
 		rec := do(t, h, httptest.NewRequest(http.MethodGet, path, nil))
 		directives := cspDirectives(rec.Header().Get("Content-Security-Policy"))
 		script := directives["script-src"]
-		if len(script) != 3 || script[0] != "'self'" || !strings.HasPrefix(script[1], "'nonce-") || script[2] != "https://telegram.org" {
+		if len(script) != 4 || script[0] != "'self'" || !strings.HasPrefix(script[1], "'nonce-") || script[2] != "https://telegram.org" || script[3] != "https://bauval.org" {
 			t.Errorf("%s: script-src = %v", path, script)
 		}
-		if frame := directives["frame-src"]; !slices.Equal(frame, []string{"'none'"}) {
+		if frame := directives["frame-src"]; !slices.Equal(frame, []string{"https://bauval.org"}) {
 			t.Errorf("%s: frame-src = %v", path, frame)
 		}
-		if conn := directives["connect-src"]; !slices.Equal(conn, []string{"'self'", "https://oauth.telegram.org", "https://telegram.org"}) {
+		if conn := directives["connect-src"]; !slices.Equal(conn, []string{"'self'", "https://oauth.telegram.org", "https://telegram.org", "https://bauval.org"}) {
 			t.Errorf("%s: connect-src = %v", path, conn)
 		}
 		if fa := directives["frame-ancestors"]; !slices.Equal(fa, []string{"'none'"}) {
@@ -364,7 +364,9 @@ func TestCSPAllowsOnlyTheTelegramWidget(t *testing.T) {
 				if strings.Contains(v, "*") || strings.Contains(v, "unsafe") || v == "https:" || v == "http:" {
 					t.Errorf("%s: %s allows %q", path, name, v)
 				}
-				if third && !(name == "script-src" && v == "https://telegram.org") && !(name == "connect-src" && (v == "https://oauth.telegram.org" || v == "https://telegram.org")) {
+				if third && !(name == "script-src" && (v == "https://telegram.org" || v == "https://bauval.org")) &&
+					!(name == "connect-src" && (v == "https://oauth.telegram.org" || v == "https://telegram.org" || v == "https://bauval.org")) &&
+					!(name == "frame-src" && v == "https://bauval.org") {
 					t.Errorf("%s: %s allows the third party %q", path, name, v)
 				}
 			}

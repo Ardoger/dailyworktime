@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { ApiError } from '../../core/api/api-error';
 import { MyDay, MySchedule, MyScheduleService } from '../../core/me/my-schedule.service';
-import { MySchedulePage } from './my-schedule.page';
+import { ADSTERRA_SCRIPT_SRC, MySchedulePage } from './my-schedule.page';
 
 function day(n: number, over: Partial<MyDay> = {}): MyDay {
   return {
@@ -31,7 +31,10 @@ describe('MySchedulePage', () => {
   async function create(): Promise<void> {
     TestBed.configureTestingModule({
       imports: [MySchedulePage],
-      providers: [{ provide: MyScheduleService, useValue: service }],
+      providers: [
+        { provide: MyScheduleService, useValue: service },
+        { provide: ADSTERRA_SCRIPT_SRC, useValue: '' },
+      ],
     });
     fixture = TestBed.createComponent(MySchedulePage);
     el = fixture.nativeElement;
