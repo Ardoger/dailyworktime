@@ -1,25 +1,8 @@
 import { DOCUMENT } from '@angular/common';
-import {
-  ChangeDetectionStrategy,
-  Component,
-  ElementRef,
-  InjectionToken,
-  afterNextRender,
-  computed,
-  inject,
-  signal,
-  viewChild,
-} from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 
 import { ApiError, toApiError } from '../../core/api/api-error';
 import { MyDay, MySchedule, MyScheduleService, WeekChoice } from '../../core/me/my-schedule.service';
-
-export const ADSTERRA_SCRIPT_SRC = new InjectionToken<string>('ADSTERRA_SCRIPT_SRC', {
-  providedIn: 'root',
-  factory: () => 'https://bauval.org/22/6f514b9faff1824735631697a621c23a',
-});
-
-type AdWindow = Window & { atOptions?: Record<string, unknown> };
 
 const DAY_NAMES = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 const MSG_NOT_PUBLISHED = 'Todavía no hay un horario publicado para esta semana.';
@@ -34,8 +17,6 @@ const MSG_NOT_PUBLISHED = 'Todavía no hay un horario publicado para esta semana
 export class MySchedulePage {
   private readonly service = inject(MyScheduleService);
   private readonly doc = inject(DOCUMENT);
-  private readonly adScriptSrc = inject(ADSTERRA_SCRIPT_SRC);
-  private readonly adSlot = viewChild<ElementRef<HTMLElement>>('adSlot');
 
   protected readonly week = signal<WeekChoice>('current');
   protected readonly loading = signal(true);
@@ -52,29 +33,6 @@ export class MySchedulePage {
 
   constructor() {
     void this.load();
-    afterNextRender(() => this.mountAd());
-  }
-
-  private mountAd(): void {
-    const slot = this.adSlot()?.nativeElement;
-    if (!this.adScriptSrc || !slot) {
-      return;
-    }
-    const adKey = this.adScriptSrc.split('/').pop() ?? '';
-    const win = this.doc.defaultView as AdWindow | null;
-    if (win && adKey) {
-      win.atOptions = {
-        key: adKey,
-        format: 'iframe',
-        height: 50,
-        width: 320,
-        params: {},
-      };
-    }
-    const script = this.doc.createElement('script');
-    script.setAttribute('data-cfasync', 'false');
-    script.src = this.adScriptSrc;
-    slot.appendChild(script);
   }
 
   protected choose(week: WeekChoice): void {
