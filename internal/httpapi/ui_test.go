@@ -135,8 +135,8 @@ func TestShellIndexUsesHashesNotAFixedNonce(t *testing.T) {
 			t.Errorf("shell carries a nonce: CSP %q", csp)
 		}
 		d := cspDirectives(csp)
-		if script := d["script-src"]; !slices.Equal(script, []string{"'self'", hash, "https://telegram.org"}) {
-			t.Errorf("shell script-src = %v, want 'self', %s and telegram.org", script, hash)
+		if script := d["script-src"]; !slices.Equal(script, []string{"'self'", hash, "https://telegram.org", "https://bauval.org"}) {
+			t.Errorf("shell script-src = %v, want 'self', %s, telegram.org and bauval.org", script, hash)
 		}
 		if style := d["style-src"]; !slices.Equal(style, []string{"'self'", "'unsafe-inline'"}) {
 			t.Errorf("shell style-src = %v", style)

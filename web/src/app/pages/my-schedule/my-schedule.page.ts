@@ -19,8 +19,6 @@ export const ADSTERRA_SCRIPT_SRC = new InjectionToken<string>('ADSTERRA_SCRIPT_S
   factory: () => 'https://bauval.org/22/6f514b9faff1824735631697a621c23a',
 });
 
-const ADSTERRA_KEY = '6f514b9faff1824735631697a621c23a';
-
 type AdWindow = Window & { atOptions?: Record<string, unknown> };
 
 const DAY_NAMES = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
@@ -62,10 +60,11 @@ export class MySchedulePage {
     if (!this.adScriptSrc || !slot) {
       return;
     }
+    const adKey = this.adScriptSrc.split('/').pop() ?? '';
     const win = this.doc.defaultView as AdWindow | null;
-    if (win) {
+    if (win && adKey) {
       win.atOptions = {
-        key: ADSTERRA_KEY,
+        key: adKey,
         format: 'iframe',
         height: 50,
         width: 320,
