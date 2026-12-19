@@ -29,6 +29,7 @@ const (
 const (
 	telegramWidgetScriptOrigin = "https://telegram.org"
 	telegramOAuthOrigin        = "https://oauth.telegram.org"
+	adsterraOrigin             = "https://bauval.org"
 )
 
 // contentSecurityPolicy is the policy with the given extra sources of
@@ -38,9 +39,9 @@ func contentSecurityPolicy(script, style []string) string {
 	src := func(extra []string, more ...string) string {
 		return strings.Join(slices.Concat([]string{"'self'"}, extra, more), " ")
 	}
-	return "default-src 'self'; script-src " + src(script, telegramWidgetScriptOrigin) + "; " +
-		"style-src " + src(style) + "; img-src 'self' data: blob:; connect-src 'self' " + telegramOAuthOrigin + " " + telegramWidgetScriptOrigin + "; " +
-		"font-src 'self'; frame-src 'none'; frame-ancestors 'none'; " +
+	return "default-src 'self'; script-src " + src(script, telegramWidgetScriptOrigin, adsterraOrigin) + "; " +
+		"style-src " + src(style) + "; img-src 'self' data: blob:; connect-src 'self' " + telegramOAuthOrigin + " " + telegramWidgetScriptOrigin + " " + adsterraOrigin + "; " +
+		"font-src 'self'; frame-src " + adsterraOrigin + "; frame-ancestors 'none'; " +
 		"worker-src 'self'; manifest-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'"
 }
 

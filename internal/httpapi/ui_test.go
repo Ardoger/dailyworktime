@@ -157,7 +157,7 @@ func TestShellIndexUsesHashesNotAFixedNonce(t *testing.T) {
 	fsys := testFS()
 	fsys["index.html"] = &fstest.MapFile{Data: []byte(`<html><body><script src="main-ABCD1234.js"></script><app-root></app-root></body></html>`)}
 	rec := do(t, uiRouter(fsys), httptest.NewRequest(http.MethodGet, "/index.html", nil))
-	if script := cspDirectives(rec.Header().Get("Content-Security-Policy"))["script-src"]; !slices.Equal(script, []string{"'self'", "https://telegram.org"}) {
+	if script := cspDirectives(rec.Header().Get("Content-Security-Policy"))["script-src"]; !slices.Equal(script, []string{"'self'", "https://telegram.org", "https://bauval.org"}) {
 		t.Errorf("script-src without inline scripts = %v", script)
 	}
 }

@@ -79,3 +79,15 @@
 .empty {
   text-align: center;
 }
+
+.ad-slot {
+  display: flex;
+  justify-content: center;
+  margin-top: 1.25rem;
+  min-height: 50px;
+}
+
+.ad-frame {
+  width: 320px;
+  min-height: 50px;
+}
