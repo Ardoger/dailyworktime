@@ -4,3 +4,4 @@
 
 # False positive: public Adsterra ad-unit identifier (not a secret).
 5c48c943daaf5efe7c0e4dae54d6ec81ce232e8d:web/src/app/pages/my-schedule/my-schedule.page.ts:generic-api-key:22
+fde6ec279619dba9dba094f9353c32202eb23ad5:internal/httpapi/router.go:generic-api-key:291
