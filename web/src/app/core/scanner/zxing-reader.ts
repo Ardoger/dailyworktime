@@ -9,7 +9,9 @@ import {
 } from '@zxing/library';
 
 import type { ReadFrame } from './barcode-reader.service';
+import { UpcEReader } from './upc-e-reader';
 
+/** All the formats but UPC-E, whose reader in the library does not work: UpcEReader takes its place. */
 const HINTS = new Map<DecodeHintType, unknown>([
   [
     DecodeHintType.POSSIBLE_FORMATS,
@@ -17,7 +19,6 @@ const HINTS = new Map<DecodeHintType, unknown>([
       BarcodeFormat.EAN_13,
       BarcodeFormat.EAN_8,
       BarcodeFormat.UPC_A,
-      BarcodeFormat.UPC_E,
       BarcodeFormat.CODE_128,
       BarcodeFormat.CODE_39,
       BarcodeFormat.ITF,
@@ -25,9 +26,9 @@ const HINTS = new Map<DecodeHintType, unknown>([
   ],
 ]);
 
-/** A reader in plain JavaScript (no WebAssembly nor eval) that only tries the formats of HINTS. */
+/** A reader in plain JavaScript (no WebAssembly nor eval) that only tries the formats of HINTS and UPC-E. */
 export function createZxingReader(): ReadFrame {
-  const reader = new MultiFormatOneDReader(HINTS);
+  const readers = [new MultiFormatOneDReader(HINTS), new UpcEReader()];
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('2d', { willReadFrequently: true });
   if (!context) {
@@ -45,12 +46,15 @@ export function createZxingReader(): ReadFrame {
     }
     context.drawImage(video, 0, 0, width, height);
     const source = new RGBLuminanceSource(luminances(context.getImageData(0, 0, width, height).data), width, height);
-    try {
-      return [reader.decode(new BinaryBitmap(new GlobalHistogramBinarizer(source)), HINTS).getText()];
-    } catch {
-      // The library throws on every frame without a readable code.
-      return [];
+    const bitmap = new BinaryBitmap(new GlobalHistogramBinarizer(source));
+    for (const reader of readers) {
+      try {
+        return [reader.decode(bitmap, HINTS).getText()];
+      } catch {
+        // The library throws on every frame without a readable code.
+      }
     }
+    return [];
   };
 }
 

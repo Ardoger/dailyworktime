@@ -311,6 +311,10 @@ de 1 a 32 dígitos: con otro contenido avisa y sigue leyendo. El SKU siempre se 
 - `@zxing/library` es JavaScript puro, sin WebAssembly ni `eval`, y se sirve desde el propio servidor: la CSP no cambia. Va en un
   archivo aparte que la página pide solo al abrir el lector en un navegador que lo necesita (el service worker, ya instalado, lo
   descarga en segundo plano como el resto de la app).
+- UPC-E lo lee un decodificador propio (`web/src/app/core/scanner/upc-e-reader.ts`), porque el de `@zxing/library` 0.21.3 no
+  funciona. Entrega los 8 dígitos impresos.
+- Con `@zxing/library`, un ITF se lee si tiene 6, 8, 10, 12, 14 o más dígitos: uno de 2 o 4 puede ser un trozo de otro más largo,
+  así que se ignora y hay que escribirlo a mano.
 - La imagen de la cámara no sale del dispositivo ni se guarda. La cámara se apaga al leer un código, al cerrar, al cambiar de
   página y cuando la app pasa a segundo plano.
 - Sin permiso, sin cámara o sin HTTPS, el lector explica el motivo. El permiso se cambia en los ajustes del navegador para el sitio.
