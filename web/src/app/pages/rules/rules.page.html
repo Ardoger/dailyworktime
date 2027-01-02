@@ -239,6 +239,16 @@
         Si está marcada, hay que asignar a todas las personas de la imagen, también las de zonas inactivas, y se publican todas.
       </p>
     </div>
+    <div class="form-field">
+      <label for="auto-publish">
+        <input id="auto-publish" type="checkbox" [checked]="autoPublish()" (change)="autoPublish.set(checked($event))" />
+        Publicar automáticamente si no hay pendientes
+      </label>
+      <p class="form-hint">
+        Al terminar de leer la imagen se publica sola si no hay pendientes en rojo ni celdas de baja confianza. Si hay algo que revisar,
+        queda en revisión como siempre.
+      </p>
+    </div>
     <ng-container *ngTemplateOutlet="feedback; context: { st: states().publishing }" />
     <button type="button" class="btn btn-primary" [disabled]="states().publishing.busy" (click)="savePublishing()">
       {{ states().publishing.busy ? 'Guardando…' : 'Guardar publicación' }}

@@ -5,7 +5,7 @@ import { Router, provideRouter } from '@angular/router';
 import { ApiError } from '../../core/api/api-error';
 import { CatalogService } from '../../core/catalog/catalog.service';
 import { PublishNoticeService } from '../../core/uploads/publish-notice.service';
-import { UploadDetail, UploadsService } from '../../core/uploads/uploads.service';
+import { LOW_CONFIDENCE, UploadDetail, UploadsService } from '../../core/uploads/uploads.service';
 import { ReviewPage } from './review.page';
 
 const HOSTILE = '<img src="x" onerror="alert(1)">Ana';
@@ -234,6 +234,15 @@ describe('ReviewPage', () => {
       await settle();
     }
   }
+
+  it('marks a week published automatically, and keeps the low confidence threshold of the server', async () => {
+    expect(el.querySelector('[data-testid="auto-published"]')).toBeNull();
+    expect(LOW_CONFIDENCE).toBe(0.5); // review.LowConfidence in Go decides the automatic publication
+    uploads.get.and.resolveTo(detail({ status: 'published', auto_published: true }));
+    await (fixture.componentInstance as unknown as { load(): Promise<void> }).load();
+    await settle();
+    expect(el.querySelector('[data-testid="auto-published"]')?.textContent).toContain('Publicado (automático)');
+  });
 
   it('shows a blocking, accessible loading state right after confirming', async () => {
     uploads.publish.and.returnValue(new Promise(() => undefined));

@@ -46,14 +46,16 @@ type Upload struct {
 	WeekStart   time.Time
 	Status      string
 	Error       string
+	// AutoPublished is set when the extraction queued the publication itself.
+	AutoPublished bool
 }
 
-const uploadColumns = "id, source, uploaded_by, uploaded_at, file_path, content_type, size_bytes, width, height, sha256, week_start, status, error"
+const uploadColumns = "id, source, uploaded_by, uploaded_at, file_path, content_type, size_bytes, width, height, sha256, week_start, status, error, auto_published"
 
 func scanUpload(row pgx.Row) (Upload, error) {
 	var u Upload
 	err := row.Scan(&u.ID, &u.Source, &u.UploadedBy, &u.UploadedAt, &u.FilePath, &u.ContentType, &u.SizeBytes,
-		&u.Width, &u.Height, &u.SHA256, &u.WeekStart, &u.Status, &u.Error)
+		&u.Width, &u.Height, &u.SHA256, &u.WeekStart, &u.Status, &u.Error, &u.AutoPublished)
 	return u, err
 }
 

@@ -18,6 +18,7 @@ export interface Settings {
   am_from: number;
   am_to: number;
   include_inactive_zones: boolean;
+  auto_publish: boolean;
 }
 
 export interface Mutator {

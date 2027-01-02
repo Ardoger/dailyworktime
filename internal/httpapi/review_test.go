@@ -223,8 +223,8 @@ func TestReviewSurvivesDeletingWhatItReferenced(t *testing.T) {
 	if dig(t, out, "rows", 2, "employee_id") != nil {
 		t.Errorf("row of the deleted employee = %v, want no employee_id", dig(t, out, "rows", 2))
 	}
-	if len(dig(t, out, "problems").([]any)) == 0 {
-		t.Error("no problems after deleting an assigned employee: the row should ask for a reassignment")
+	if !hasRowProblem(dig(t, out, "problems").([]any), 2) {
+		t.Errorf("problems = %v, want the one of row 3 asking to assign an employee", dig(t, out, "problems"))
 	}
 
 	// Zone: a zone without employees is assigned to the newcomer row, then deleted.
@@ -239,9 +239,21 @@ func TestReviewSurvivesDeletingWhatItReferenced(t *testing.T) {
 	if dig(t, out, "rows", 3, "zone_id") != nil {
 		t.Errorf("row of the deleted zone = %v, want no zone_id", dig(t, out, "rows", 3))
 	}
-	if len(dig(t, out, "problems").([]any)) == 0 {
-		t.Error("no problems after deleting an assigned zone")
+	if !hasRowProblem(dig(t, out, "problems").([]any), 3) {
+		t.Errorf("problems = %v, want the one of row 4 asking to assign an employee", dig(t, out, "problems"))
 	}
+}
+
+// hasRowProblem reports whether problems holds the one of the row at index
+// (from 0) that asks to assign an employee: "Fila N («…»): asigna un colaborador…".
+func hasRowProblem(problems []any, index int) bool {
+	prefix := "Fila " + strconv.Itoa(index+1) + " ("
+	for _, p := range problems {
+		if s, _ := p.(string); strings.HasPrefix(s, prefix) && strings.Contains(s, "asigna un colaborador") {
+			return true
+		}
+	}
+	return false
 }
 
 func truncate(s string) string {

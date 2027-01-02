@@ -82,6 +82,8 @@ type uploadJSON struct {
 	WeekEnd     string    `json:"week_end"`
 	Status      string    `json:"status"`
 	Error       string    `json:"error"`
+	// AutoPublished is true when the extraction published the week by itself.
+	AutoPublished bool `json:"auto_published"`
 }
 
 // uploadResponse leaves out the file path: where the original lives on the
@@ -92,6 +94,7 @@ func uploadResponse(x store.Upload) uploadJSON {
 		ContentType: x.ContentType, SizeBytes: x.SizeBytes, Width: x.Width, Height: x.Height,
 		SHA256: hex.EncodeToString(x.SHA256), WeekStart: x.WeekStart.Format(time.DateOnly),
 		WeekEnd: x.WeekStart.AddDate(0, 0, 6).Format(time.DateOnly), Status: x.Status, Error: x.Error,
+		AutoPublished: x.AutoPublished,
 	}
 }
 

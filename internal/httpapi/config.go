@@ -247,6 +247,8 @@ type settingsBody struct {
 	MaxExtractionsPerDay *int `json:"max_extractions_per_day"`
 	// IncludeInactiveZones is optional in a PUT too: absent keeps the current value.
 	IncludeInactiveZones *bool `json:"include_inactive_zones"`
+	// AutoPublish is optional in a PUT as well: absent keeps the current value.
+	AutoPublish *bool `json:"auto_publish"`
 }
 
 // maxExtractionsCap bounds max_extractions_per_day.
@@ -257,7 +259,7 @@ func settingsResponse(s store.Settings) settingsBody {
 		Timezone: &s.Timezone, WeekCutoff: ptr(s.WeekCutoff.HHMM()),
 		ShortLunchMinutes: &s.ShortLunchMinutes, TentativeLunchMinutes: &s.TentativeLunchMinutes,
 		RestLimit: &s.RestLimit, AMFrom: &s.AMFrom, AMTo: &s.AMTo, MaxExtractionsPerDay: &s.MaxExtractionsPerDay,
-		IncludeInactiveZones: &s.IncludeInactiveZones,
+		IncludeInactiveZones: &s.IncludeInactiveZones, AutoPublish: &s.AutoPublish,
 	}
 }
 
@@ -311,8 +313,8 @@ func (c *configAPI) putSettings(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, msg)
 		return
 	}
-	maxExtractions, includeInactive := b.MaxExtractionsPerDay, b.IncludeInactiveZones
-	if maxExtractions == nil || includeInactive == nil {
+	maxExtractions, includeInactive, autoPublish := b.MaxExtractionsPerDay, b.IncludeInactiveZones, b.AutoPublish
+	if maxExtractions == nil || includeInactive == nil || autoPublish == nil {
 		cur, err := c.st.Settings(r.Context())
 		if err != nil {
 			writeInternalError(w, r, err)
@@ -324,11 +326,14 @@ func (c *configAPI) putSettings(w http.ResponseWriter, r *http.Request) {
 		if includeInactive == nil {
 			includeInactive = &cur.IncludeInactiveZones
 		}
+		if autoPublish == nil {
+			autoPublish = &cur.AutoPublish
+		}
 	}
 	err := c.st.SetSettings(r.Context(), adminID(r), store.Settings{
 		Timezone: tz, WeekCutoff: cutoff, ShortLunchMinutes: *b.ShortLunchMinutes,
 		TentativeLunchMinutes: *b.TentativeLunchMinutes, RestLimit: *b.RestLimit, AMFrom: *b.AMFrom, AMTo: *b.AMTo,
-		MaxExtractionsPerDay: *maxExtractions, IncludeInactiveZones: *includeInactive,
+		MaxExtractionsPerDay: *maxExtractions, IncludeInactiveZones: *includeInactive, AutoPublish: *autoPublish,
 	})
 	if err != nil {
 		writeInternalError(w, r, err)

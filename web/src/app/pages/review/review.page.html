@@ -33,6 +33,9 @@
         <p>
           Semana calculada: <strong>{{ d.week_start }}</strong> a <strong>{{ d.week_end }}</strong>
         </p>
+        @if (d.status === 'published' && d.auto_published) {
+          <p data-testid="auto-published"><span class="badge badge-success">Publicado (automático)</span></p>
+        }
         @if (d.status === 'review') {
           <div class="form-field">
             <label for="week-start">Lunes de la semana</label>

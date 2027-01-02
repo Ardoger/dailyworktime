@@ -38,6 +38,10 @@ const (
 // flagged for review.
 const LowConfidence = 0.5
 
+// NameDoubtWarning starts the row warning of a name read with low confidence;
+// the auto-publish check looks for it.
+const NameDoubtWarning = "Nombre dudoso"
+
 // Warnings of the whole upload.
 const (
 	msgNoGrid = "No se detectó la cuadrícula de la imagen: los colores (mutadores) no se leyeron; márcalos en la revisión."
@@ -303,7 +307,7 @@ func mergeRow(index int, p pair, hasGrid, hasRead bool) Row {
 		row.Kind = p.r.Kind
 		row.RawName = cleanRaw(p.r.Name, row.warn, "el nombre")
 		if c := p.r.NameConfidence; c != nil && *c < vision.LowConfidence && row.RawName != "" {
-			row.warn("Nombre dudoso (lectura con confianza %.2f): confirma «%s».", *c, row.RawName)
+			row.warn(NameDoubtWarning+" (lectura con confianza %.2f): confirma «%s».", *c, row.RawName)
 		}
 	} else {
 		row.Kind = gridKind(p.g.Kind)

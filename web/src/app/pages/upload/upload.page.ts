@@ -18,6 +18,8 @@ const STATUS_LABELS: Readonly<Record<UploadStatus, string>> = {
   failed: 'Falló',
 };
 
+const AUTO_PUBLISHED_LABEL = 'Publicado (automático)';
+
 /** Upload of the weekly image, the polled state of its processing and the recent uploads. */
 @Component({
   selector: 'app-upload-page',
@@ -53,7 +55,10 @@ export class UploadPage implements OnInit, OnDestroy {
     clearTimeout(this.timer);
   }
 
-  protected statusLabel(s: UploadStatus): string {
+  protected statusLabel(s: UploadStatus, autoPublished = false): string {
+    if (s === 'published' && autoPublished) {
+      return AUTO_PUBLISHED_LABEL;
+    }
     return STATUS_LABELS[s] ?? s;
   }
 
