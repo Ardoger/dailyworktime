@@ -42,7 +42,7 @@ Definidas en `internal/config/config.go`; ejemplo comentado en `.env.example`. L
 
 ## Rutas de la web
 
-`/entrar`, `/recuperar` y `/restablecer` (públicas), `/sku` y `/sku/agregar/:sku` (colaborador y admin; `/sku` es la
+`/entrar`, `/recuperar` y `/restablecer` (públicas), `/sku`, `/sku/agregar` y `/sku/agregar/:sku` (colaborador y admin; `/sku` es la
 pantalla principal tras entrar), `/mi-horario` (colaborador), `/inicio` (admin) y, de admin, `/admin/reglas`, `/admin/subir`, `/admin/revision/:id`, `/admin/semanas`, `/admin/semana/:start`,
 `/admin/colaboradores` y `/proximamente/:section`. Detalle de la app: `web/CLAUDE.md`.
 
@@ -293,6 +293,27 @@ ven los datos anteriores, la página del producto en Coppel y el alta (`/sku/agr
   guarda como JPEG sin metadatos en `STORAGE_DIR/skus/` con un nombre aleatorio. Si la captura no se puede guardar en la
   base, la foto se borra. El respaldo de `deploy/backup/backup.sh` copia todo el volumen de `STORAGE_DIR`, así que incluye
   esta carpeta.
+
+### Lector de código de barras
+
+«Escanear código de barras», en la búsqueda y en el alta, lee con la cámara (la trasera, si hay) códigos EAN-13, EAN-8, UPC-A,
+UPC-E, Code 128, Code 39 e ITF; no lee QR. En la búsqueda el código se busca solo; en el alta rellena el SKU. Solo valen códigos
+de 1 a 32 dígitos: con otro contenido avisa y sigue leyendo. El SKU siempre se puede escribir a mano.
+
+- **Necesita HTTPS**: los navegadores solo dan la cámara en páginas seguras. `http://localhost` y `http://127.0.0.1` también
+  valen para desarrollo, pero no la IP de la red local (`http://192.168.…`): para probar en un teléfono hace falta HTTPS.
+
+  | Navegador | Cómo lee |
+  | --- | --- |
+  | Los que tienen `BarcodeDetector` con los siete formatos (Chrome y Edge en Android) | Detector del navegador |
+  | El resto: Safari y los demás de iPhone y iPad, Firefox y los de escritorio sin ese detector | `@zxing/library` |
+
+- `@zxing/library` es JavaScript puro, sin WebAssembly ni `eval`, y se sirve desde el propio servidor: la CSP no cambia. Va en un
+  archivo aparte que la página pide solo al abrir el lector en un navegador que lo necesita (el service worker, ya instalado, lo
+  descarga en segundo plano como el resto de la app).
+- La imagen de la cámara no sale del dispositivo ni se guarda. La cámara se apaga al leer un código, al cerrar, al cambiar de
+  página y cuando la app pasa a segundo plano.
+- Sin permiso, sin cámara o sin HTTPS, el lector explica el motivo. El permiso se cambia en los ajustes del navegador para el sitio.
 
 ## Lectura del texto con OCR local (por defecto)
 

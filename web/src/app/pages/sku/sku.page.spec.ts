@@ -1,9 +1,19 @@
+import { Component, output } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { Router, provideRouter } from '@angular/router';
 
 import { ApiError } from '../../core/api/api-error';
 import { SkuEntry, SkusService } from '../../core/skus/skus.service';
+import { BarcodeScannerComponent } from '../../shared/barcode-scanner/barcode-scanner.component';
 import { SkuPage } from './sku.page';
+
+/** Stands in for the camera modal, which has its own tests. */
+@Component({ selector: 'app-barcode-scanner', template: '' })
+class ScannerStub {
+  readonly detected = output<string>();
+  readonly closed = output<void>();
+}
 
 /** An image that loads without the network. */
 const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
@@ -28,6 +38,7 @@ describe('SkuPage', () => {
   beforeEach(() => {
     service = jasmine.createSpyObj<SkusService>('SkusService', ['lookup', 'history']);
     TestBed.configureTestingModule({ providers: [provideRouter([]), { provide: SkusService, useValue: service }] });
+    TestBed.overrideComponent(SkuPage, { remove: { imports: [BarcodeScannerComponent] }, add: { imports: [ScannerStub] } });
     navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
     fixture = TestBed.createComponent(SkuPage);
     el = fixture.nativeElement;
@@ -59,6 +70,45 @@ describe('SkuPage', () => {
     el.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
     await settle();
   }
+
+  const scanner = (): ScannerStub | undefined => fixture.debugElement.query(By.directive(ScannerStub))?.componentInstance;
+
+  async function scan(): Promise<void> {
+    byId('scan')!.click();
+    await settle();
+  }
+
+  it('searches a scanned SKU at once', async () => {
+    await open(undefined);
+    expect(scanner()).toBeUndefined();
+    await scan();
+    scanner()!.detected.emit('7501055300075');
+    await settle();
+    expect(scanner()).toBeUndefined();
+    expect(el.querySelector<HTMLInputElement>('#sku-term')!.value).toBe('7501055300075');
+    expect(navigate).toHaveBeenCalledOnceWith(['/sku'], { queryParams: { q: '7501055300075' } });
+  });
+
+  it('asks again when the SKU on screen is scanned', async () => {
+    service.lookup.and.resolveTo({ latest: entry(), history_count: 1 });
+    await open('517262');
+    await scan();
+    scanner()!.detected.emit('517262');
+    await settle();
+    expect(service.lookup).toHaveBeenCalledTimes(2);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('keeps the manual search when the scanner is closed', async () => {
+    await open(undefined);
+    await type('123');
+    await scan();
+    scanner()!.closed.emit();
+    await settle();
+    expect(scanner()).toBeUndefined();
+    await submit();
+    expect(navigate).toHaveBeenCalledOnceWith(['/sku'], { queryParams: { q: '123' } });
+  });
 
   it('takes only digits, with the numeric keyboard, and searches through the URL', async () => {
     await open(undefined);

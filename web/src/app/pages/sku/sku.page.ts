@@ -3,7 +3,8 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, input, si
 import { Router, RouterLink } from '@angular/router';
 
 import { errorMessage, toApiError } from '../../core/api/api-error';
-import { SkuEntry, SkusService, coppelUrl, isSku } from '../../core/skus/skus.service';
+import { SkuEntry, SkusService, coppelUrl, isSku, keepDigits } from '../../core/skus/skus.service';
+import { BarcodeScannerComponent } from '../../shared/barcode-scanner/barcode-scanner.component';
 
 const MSG_INVALID = 'Escribe un SKU de 1 a 32 dígitos, solo números.';
 
@@ -17,7 +18,7 @@ const AGE_TEXT: Readonly<Record<SkuEntry['age_status'], { price: string; date: s
 /** /sku: looks a product up by its SKU (?q=) and shows its latest capture, the previous ones and the way to add one. */
 @Component({
   selector: 'app-sku-page',
-  imports: [RouterLink, DecimalPipe, NgTemplateOutlet],
+  imports: [RouterLink, DecimalPipe, NgTemplateOutlet, BarcodeScannerComponent],
   templateUrl: './sku.page.html',
   styleUrl: './sku.page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -30,6 +31,7 @@ export class SkuPage {
   readonly q = input<string>();
 
   protected readonly term = signal('');
+  protected readonly scanning = signal(false);
   protected readonly loading = signal(false);
   protected readonly error = signal('');
   /** The SKU the server does not know. */
@@ -60,12 +62,7 @@ export class SkuPage {
 
   /** Keeps only the digits of what is typed or pasted. */
   protected onTerm(e: Event): void {
-    const field = e.target as HTMLInputElement;
-    const digits = field.value.replace(/[^0-9]/g, '');
-    if (field.value !== digits) {
-      field.value = digits;
-    }
-    this.term.set(digits);
+    this.term.set(keepDigits(e));
   }
 
   protected search(e: Event, field: HTMLInputElement): void {
@@ -77,6 +74,17 @@ export class SkuPage {
     }
     // Hides the on-screen keyboard, which would cover the result.
     field.blur();
+    this.show(sku);
+  }
+
+  /** Searches what the camera read, without asking for anything else. */
+  protected onScanned(sku: string): void {
+    this.scanning.set(false);
+    this.term.set(sku);
+    this.show(sku);
+  }
+
+  private show(sku: string): void {
     if (sku === this.q()) {
       void this.load(sku);
     } else {

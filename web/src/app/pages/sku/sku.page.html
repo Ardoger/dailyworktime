@@ -22,7 +22,14 @@
         <i class="simple-icon-magnifier" aria-hidden="true"></i> Buscar
       </button>
     </div>
+    <button type="button" class="btn btn-outline-primary scan" data-testid="scan" (click)="scanning.set(true)">
+      <i class="simple-icon-camera" aria-hidden="true"></i> Escanear código de barras
+    </button>
   </form>
+
+  @if (scanning()) {
+    <app-barcode-scanner (detected)="onScanned($event)" (closed)="scanning.set(false)" />
+  }
 
   @if (error()) {
     <div class="alert alert-danger" role="alert">{{ error() }}</div>

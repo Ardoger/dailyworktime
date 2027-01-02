@@ -72,6 +72,13 @@ describe('routes', () => {
     expect(el.querySelector<HTMLInputElement>('#add-sku')?.value).toBe('517262');
   });
 
+  it('opens an empty form to add a SKU when the path brings none', async () => {
+    signIn('employee');
+    expect(await go('/sku/agregar')).toBe('/sku/agregar');
+    expect(el.querySelector<HTMLInputElement>('#add-sku')?.value).toBe('');
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+  });
+
   it('asks a visitor to sign in and remembers the SKU', async () => {
     signIn(null);
     await go('/sku?q=517262');

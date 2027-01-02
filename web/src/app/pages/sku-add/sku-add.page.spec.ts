@@ -1,9 +1,19 @@
+import { Component, output } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { Router, provideRouter } from '@angular/router';
 
 import { ApiError } from '../../core/api/api-error';
 import { SkuEntry, SkusService } from '../../core/skus/skus.service';
+import { BarcodeScannerComponent } from '../../shared/barcode-scanner/barcode-scanner.component';
 import { SkuAddPage } from './sku-add.page';
+
+/** Stands in for the camera modal, which has its own tests. */
+@Component({ selector: 'app-barcode-scanner', template: '' })
+class ScannerStub {
+  readonly detected = output<string>();
+  readonly closed = output<void>();
+}
 
 describe('SkuAddPage', () => {
   let fixture: ComponentFixture<SkuAddPage>;
@@ -15,6 +25,7 @@ describe('SkuAddPage', () => {
   beforeEach(async () => {
     create = jasmine.createSpy('create').and.resolveTo({ id: 1 } as SkuEntry);
     TestBed.configureTestingModule({ providers: [provideRouter([]), { provide: SkusService, useValue: { create } }] });
+    TestBed.overrideComponent(SkuAddPage, { remove: { imports: [BarcodeScannerComponent] }, add: { imports: [ScannerStub] } });
     navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
     fixture = TestBed.createComponent(SkuAddPage);
     el = fixture.nativeElement;
@@ -51,10 +62,49 @@ describe('SkuAddPage', () => {
   it('comes with the SKU and offers the camera and the gallery', () => {
     const sku = el.querySelector<HTMLInputElement>('#add-sku')!;
     expect(sku.value).toBe('517262');
-    expect(sku.readOnly).toBeTrue();
+    expect(sku.inputMode).toBe('numeric');
     expect(el.querySelector('#add-camera')?.getAttribute('capture')).toBe('environment');
     expect(el.querySelector('#add-gallery')?.hasAttribute('capture')).toBeFalse();
     expect(el.querySelector<HTMLInputElement>('#add-price')?.inputMode).toBe('decimal');
+  });
+
+  const scanner = (): ScannerStub | undefined => fixture.debugElement.query(By.directive(ScannerStub))?.componentInstance;
+
+  async function scan(): Promise<void> {
+    el.querySelector<HTMLButtonElement>('[data-testid="scan"]')!.click();
+    await settle();
+  }
+
+  it('fills the SKU with what the camera read and saves that one', async () => {
+    await scan();
+    scanner()!.detected.emit('7501055300075');
+    await settle();
+    expect(scanner()).toBeUndefined();
+    expect(el.querySelector<HTMLInputElement>('#add-sku')!.value).toBe('7501055300075');
+    expect(create).not.toHaveBeenCalled();
+    await pick(photo);
+    await save('10');
+    expect(create).toHaveBeenCalledOnceWith('7501055300075', '10', photo);
+    expect(navigate).toHaveBeenCalledOnceWith(['/sku'], { queryParams: { q: '7501055300075' }, replaceUrl: true });
+  });
+
+  it('keeps the SKU when the scanner is closed, and takes only digits by hand', async () => {
+    await scan();
+    scanner()!.closed.emit();
+    await settle();
+    expect(scanner()).toBeUndefined();
+    const field = el.querySelector<HTMLInputElement>('#add-sku')!;
+    expect(field.value).toBe('517262');
+    field.value = '12a 3';
+    field.dispatchEvent(new Event('input'));
+    await settle();
+    expect(field.value).toBe('123');
+    field.value = '';
+    field.dispatchEvent(new Event('input'));
+    await pick(photo);
+    await save('10');
+    expect(alertText()).toContain('1 a 32 dígitos');
+    expect(create).not.toHaveBeenCalled();
   });
 
   it('previews the photo from a blob: URL and frees it when it is replaced or left', async () => {

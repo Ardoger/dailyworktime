@@ -5,7 +5,29 @@
     <form class="card" (submit)="save($event)" novalidate [attr.aria-busy]="saving()">
       <div class="form-field">
         <label for="add-sku">SKU</label>
-        <input id="add-sku" class="input" type="text" readonly [value]="sku()" />
+        <input
+          id="add-sku"
+          class="input"
+          type="text"
+          inputmode="numeric"
+          pattern="[0-9]*"
+          maxlength="32"
+          autocomplete="off"
+          placeholder="Solo números"
+          required
+          [value]="code()"
+          [disabled]="saving()"
+          (input)="onCode($event)"
+        />
+        <button
+          type="button"
+          class="btn btn-outline-primary scan"
+          data-testid="scan"
+          [disabled]="saving()"
+          (click)="scanning.set(true)"
+        >
+          <i class="simple-icon-camera" aria-hidden="true"></i> Escanear código de barras
+        </button>
       </div>
       <div class="form-field">
         <label for="add-price">Precio</label>
@@ -65,9 +87,13 @@
 
       <div class="options">
         <button type="submit" class="btn btn-primary" [disabled]="saving()">{{ saving() ? 'Guardando…' : 'Guardar' }}</button>
-        <a class="btn" routerLink="/sku" [queryParams]="{ q: sku() }">Cancelar</a>
+        <a class="btn" routerLink="/sku" [queryParams]="{ q: sku() || null }">Cancelar</a>
       </div>
     </form>
+
+    @if (scanning()) {
+      <app-barcode-scanner (detected)="onScanned($event)" (closed)="scanning.set(false)" />
+    }
   } @else {
     <div class="alert alert-danger" role="alert">El SKU debe tener de 1 a 32 dígitos, solo números.</div>
     <a class="btn btn-primary" routerLink="/sku">Buscar otro SKU</a>

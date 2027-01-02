@@ -25,6 +25,16 @@ export function isSku(value: string): boolean {
   return /^[0-9]{1,32}$/.test(value);
 }
 
+/** Leaves only the digits of what was typed or pasted in a field, and returns them. */
+export function keepDigits(e: Event): string {
+  const field = e.target as HTMLInputElement;
+  const digits = field.value.replace(/[^0-9]/g, '');
+  if (field.value !== digits) {
+    field.value = digits;
+  }
+  return digits;
+}
+
 /** The product page at Coppel; empty when the SKU is not only digits, so nothing else ever reaches the URL. */
 export function coppelUrl(sku: string): string {
   return isSku(sku)

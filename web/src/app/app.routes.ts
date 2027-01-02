@@ -17,6 +17,13 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/sku/sku.page').then((m) => m.SkuPage),
   },
   {
+    path: 'sku/agregar',
+    title: 'Agregar SKU · Horarios',
+    data: { employee: true, breadcrumb: 'Agregar SKU' },
+    canActivate: [authGuard],
+    loadComponent: () => import('./pages/sku-add/sku-add.page').then((m) => m.SkuAddPage),
+  },
+  {
     path: 'sku/agregar/:sku',
     title: 'Agregar SKU · Horarios',
     data: { employee: true, breadcrumb: 'Agregar SKU' },
