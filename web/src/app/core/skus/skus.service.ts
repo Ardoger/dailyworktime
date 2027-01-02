@@ -1,5 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
+import { Observable, firstValueFrom } from 'rxjs';
 
 import { ApiService } from '../api/api.service';
 
@@ -18,6 +18,21 @@ export interface SkuEntry {
 interface SkuLookup {
   latest: SkuEntry;
   history_count: number;
+}
+
+/** A page of products, each with its latest capture; next is null on the last one. */
+interface SkuList {
+  items: SkuEntry[];
+  next: string | null;
+}
+
+/** Products per page of the list. */
+const PAGE_SIZE = 3;
+
+/** "dd/mm/yyyy hh:mm" of created_at as the server wrote it (already in the business time zone). */
+export function savedAt(e: SkuEntry): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(e.created_at);
+  return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}` : '';
 }
 
 /** True for the SKUs the server accepts: 1 to 32 digits. */
@@ -50,6 +65,11 @@ export class SkusService {
   /** The latest capture of a SKU; rejects with an ApiError 404 when there is none. */
   lookup(sku: string): Promise<SkuLookup> {
     return firstValueFrom(this.api.get<SkuLookup>(`/skus?q=${encodeURIComponent(sku)}`));
+  }
+
+  /** The products after the cursor `before` (the next of the previous page), last captured first. Unsubscribing cancels the request. */
+  list(before?: string): Observable<SkuList> {
+    return this.api.get<SkuList>(`/skus/list?limit=${PAGE_SIZE}${before ? `&before=${encodeURIComponent(before)}` : ''}`);
   }
 
   /** The captures of a SKU, newest first (the server sends at most 50). */

@@ -37,50 +37,13 @@ h1 {
   margin-top: 0.5rem;
 }
 
-.photo {
-  display: block;
-  width: 100%;
+app-sku-photo {
   max-height: 24rem;
-  margin: 0 0 1rem;
-  object-fit: contain;
-  border-radius: var(--radius);
-  background: var(--color-surface-alt);
+  margin-bottom: 1rem;
 }
 
-.no-photo {
-  display: grid;
-  place-items: center;
-  min-height: 5rem;
-  color: var(--color-text-muted);
-  text-align: center;
-}
-
-h2,
-.saved-by {
+h2 {
   overflow-wrap: anywhere;
-}
-
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin: 0 0 0.5rem;
-}
-
-.chip {
-  padding: 0.3rem 0.9rem;
-  border-radius: var(--radius-pill);
-}
-
-@each $age in (today, yesterday, older) {
-  .age-#{$age} {
-    background: var(--color-age-#{$age});
-    color: var(--color-age-#{$age}-contrast);
-  }
-}
-
-.saved-by {
-  margin: 0;
 }
 
 .price-warning {
@@ -116,7 +79,7 @@ h2,
     border-top: 1px solid var(--color-border);
   }
 
-  .photo {
+  app-sku-photo {
     height: 6rem;
     margin: 0;
   }

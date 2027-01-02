@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"io"
 	"log/slog"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -23,6 +25,9 @@ const DefaultSKULimit = 60
 
 const (
 	maxSKUHistory = 50
+	// The product list loads in short pages, as the app scrolls.
+	defaultSKUListLimit = 3
+	maxSKUListLimit     = 30
 	// maxSKUField bounds the text fields of the form: both are far shorter.
 	maxSKUField = 64
 )
@@ -32,6 +37,8 @@ const (
 	msgPriceInvalid  = "el precio debe ser un número de 0 a 9999999999.99 con punto y máximo 2 decimales"
 	msgSKUForm       = "envía un formulario multipart con los campos sku, price y photo, una vez cada uno"
 	msgSKUDimensions = "la foto supera el máximo de 32 megapíxeles o de 8000 píxeles por lado"
+	msgSKUListLimit  = "limit debe ser un número de 1 a 30"
+	msgSKUListBefore = "before debe ser el valor next de la página anterior"
 )
 
 // Age of an entry in local days; the app colours the price and date with it.
@@ -42,7 +49,7 @@ const (
 )
 
 // skusAPI serves /api/skus to employees and admins: the latest capture of a
-// product, its history, the photos and new captures.
+// product, its history, the list of products, the photos and new captures.
 type skusAPI struct {
 	st      *store.Store
 	auth    *auth.Service
@@ -57,6 +64,7 @@ func (a *skusAPI) routes(r chi.Router) {
 	r = r.With(a.activeOnly)
 	r.Get("/", a.lookup)
 	r.Post("/", a.create)
+	r.Get("/list", a.list)
 	r.Get("/{sku}/history", a.history)
 	r.Get("/{id}/photo", a.photo)
 }
@@ -99,6 +107,12 @@ type skuHistoryJSON struct {
 	Items []skuEntryJSON `json:"items"`
 }
 
+// skuListJSON is a page of products; Next is null on the last one.
+type skuListJSON struct {
+	Items []skuEntryJSON `json:"items"`
+	Next  *string        `json:"next"`
+}
+
 func (a *skusAPI) lookup(w http.ResponseWriter, r *http.Request) {
 	sku := r.URL.Query().Get("q")
 	if !intake.ValidSKU(sku) {
@@ -137,6 +151,67 @@ func (a *skusAPI) history(w http.ResponseWriter, r *http.Request) {
 	if items, ok := a.response(w, r, entries...); ok {
 		writeJSON(w, http.StatusOK, skuHistoryJSON{Items: items})
 	}
+}
+
+// list answers a page of products, each with its latest capture, from the most
+// recently captured to the oldest. A SKU captured again while someone scrolls
+// moves to the top, which that person has already passed.
+func (a *skusAPI) list(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit := defaultSKUListLimit
+	if q.Has("limit") {
+		n, err := strconv.Atoi(q.Get("limit"))
+		if err != nil || n < 1 || n > maxSKUListLimit {
+			badRequest(w, msgSKUListLimit)
+			return
+		}
+		limit = n
+	}
+	var before *store.SKUCursor
+	if q.Has("before") {
+		c, ok := parseSKUCursor(q.Get("before"))
+		if !ok {
+			badRequest(w, msgSKUListBefore)
+			return
+		}
+		before = &c
+	}
+	// One more than asked tells whether there is another page.
+	entries, err := a.st.LatestSKUEntries(r.Context(), before, limit+1)
+	if err != nil {
+		writeInternalError(w, r, err)
+		return
+	}
+	var next *string
+	if len(entries) > limit {
+		entries = entries[:limit]
+		c := formatSKUCursor(entries[limit-1])
+		next = &c
+	}
+	if items, ok := a.response(w, r, entries...); ok {
+		writeJSON(w, http.StatusOK, skuListJSON{Items: items, Next: next})
+	}
+}
+
+// formatSKUCursor encodes the position of e, in microseconds as Postgres
+// stores it, so the client has nothing to build or interpret.
+func formatSKUCursor(e store.SKUEntry) string {
+	return base64.RawURLEncoding.EncodeToString(
+		[]byte(strconv.FormatInt(e.CreatedAt.UnixMicro(), 10) + "." + strconv.FormatInt(e.ID, 10)))
+}
+
+func parseSKUCursor(s string) (store.SKUCursor, bool) {
+	raw, err := base64.RawURLEncoding.Strict().DecodeString(s)
+	if err != nil {
+		return store.SKUCursor{}, false
+	}
+	at, id, _ := strings.Cut(string(raw), ".")
+	micros, errAt := strconv.ParseInt(at, 10, 64)
+	n, errID := strconv.ParseInt(id, 10, 64)
+	if errAt != nil || errID != nil || micros < 0 || n <= 0 {
+		return store.SKUCursor{}, false
+	}
+	return store.SKUCursor{CreatedAt: time.UnixMicro(micros), ID: n}, true
 }
 
 // photo serves the optimized photo of an entry. The file is opened through

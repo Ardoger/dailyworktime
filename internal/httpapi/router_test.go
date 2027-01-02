@@ -174,6 +174,7 @@ func TestProtectedGroupsAnswer401(t *testing.T) {
 		{http.MethodDelete, "/api/me/anything/deep"},
 		{http.MethodGet, "/api/skus"},
 		{http.MethodPost, "/api/skus"},
+		{http.MethodGet, "/api/skus/list"},
 		{http.MethodGet, "/api/skus/12345/history"},
 		{http.MethodGet, "/api/skus/1/photo"},
 	} {

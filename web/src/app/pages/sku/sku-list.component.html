@@ -1,0 +1,44 @@
+<section aria-labelledby="sku-list-title" data-testid="list">
+  <h2 id="sku-list-title">Productos recientes</h2>
+
+  @if (items().length) {
+    <ul class="grid">
+      @for (e of items(); track e.sku) {
+        <li class="card">
+          <app-sku-photo [entry]="e" />
+          <h3><a routerLink="/sku" [queryParams]="{ q: e.sku }">SKU {{ e.sku }}</a></h3>
+          <app-sku-details [entry]="e" />
+        </li>
+      }
+    </ul>
+  } @else if (done()) {
+    <div class="card" data-testid="empty">
+      <p>Aún no hay productos.</p>
+      <a class="btn btn-primary" routerLink="/sku/agregar">Agregar producto</a>
+    </div>
+  }
+
+  @if (error()) {
+    <div class="alert alert-danger" role="alert">
+      <p>{{ error() }}</p>
+      <button type="button" class="btn" data-testid="retry" (click)="load()">Reintentar</button>
+    </div>
+  }
+
+  <p class="status text-muted" role="status">{{ status() }}</p>
+
+  <!-- aria-disabled and not disabled: it keeps the keyboard focus while a page loads. -->
+  @if (items().length && !done() && !error()) {
+    <button
+      type="button"
+      class="btn btn-outline-primary more"
+      data-testid="more"
+      [attr.aria-disabled]="loading()"
+      (click)="load()"
+    >
+      Cargar más
+    </button>
+  }
+
+  <div #end class="end" aria-hidden="true"></div>
+</section>
