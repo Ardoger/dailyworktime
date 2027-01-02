@@ -51,7 +51,11 @@ FROM debian:trixie-slim
 # Perl and the package manager tools are removed so the image has nothing to
 # run but the app, Chromium and Tesseract (dpkg's status file stays for the
 # vulnerability scanners). This must stay the last RUN: nothing can run after it.
-RUN apt-get update \
+# Changing this build-arg (CI passes the UTC date) invalidates the cached apt layer, so security
+# updates are picked up at least daily even when the layer comes from a remote cache.
+ARG APT_REFRESH=""
+RUN : "apt refresh ${APT_REFRESH}" \
+ && apt-get update \
  && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends \
       chromium \

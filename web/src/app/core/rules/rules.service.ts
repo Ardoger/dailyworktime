@@ -17,6 +17,8 @@ export interface Settings {
   rest_limit: number;
   am_from: number;
   am_to: number;
+  include_inactive_zones: boolean;
+  auto_publish: boolean;
 }
 
 export interface Mutator {

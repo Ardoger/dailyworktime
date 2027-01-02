@@ -158,6 +158,7 @@ func NewRouter(d Deps) http.Handler {
 	}
 	r.NotFound(ui.ServeHTTP)
 	r.MethodNotAllowed(ui.ServeHTTP)
+	r.Get("/ad-banner.html", serveAdBanner)
 
 	r.Route("/api", func(api chi.Router) {
 		api.Use(noStore)
@@ -278,4 +279,28 @@ func notFound(w http.ResponseWriter, _ *http.Request) {
 
 func methodNotAllowed(w http.ResponseWriter, _ *http.Request) {
 	writeError(w, http.StatusMethodNotAllowed, msgMethodNotAllowed)
+}
+
+const adBannerHTML = `<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<style>html,body{margin:0;padding:0;overflow:hidden;display:flex;justify-content:center;align-items:center;background:transparent}</style>
+</head>
+<body>
+<script>atOptions={'key':'6f514b9faff1824735631697a621c23a','format':'iframe','height':50,'width':320,'params':{}};</script>
+<script data-cfasync="false" src="https://bauval.org/22/6f514b9faff1824735631697a621c23a"></script>
+</body>
+</html>` // gitleaks:allow
+
+// serveAdBanner serves the Adsterra banner inside an isolated HTML document
+// meant only for a sandboxed <iframe> (without allow-same-origin), so ad
+// scripts and third-party creatives stay isolated from the app's origin and CSP.
+func serveAdBanner(w http.ResponseWriter, _ *http.Request) {
+	h := w.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Frame-Options", "SAMEORIGIN")
+	h.Set("Content-Security-Policy", "default-src https: data: blob:; script-src https: 'unsafe-inline' 'unsafe-eval'; style-src https: 'unsafe-inline'; img-src https: data: blob:; frame-src https:; connect-src https:; frame-ancestors 'self'; base-uri 'none'; object-src 'none'")
+	_, _ = w.Write([]byte(adBannerHTML))
 }

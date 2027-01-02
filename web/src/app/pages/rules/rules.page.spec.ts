@@ -19,6 +19,8 @@ describe('RulesPage', () => {
       rest_limit: 2,
       am_from: 7,
       am_to: 11,
+      include_inactive_zones: false,
+      auto_publish: true,
     },
     mutators: [{ id: 1, code: 'descarga', name: 'Descarga', color_hex: '#FFA500', entry_offset_min: -30, active: true, sort_order: 1 }],
     statuses: [
@@ -82,6 +84,7 @@ describe('RulesPage', () => {
       'Mutadores',
       'Status de celda',
       'Límite de descansos',
+      'Publicación',
       'Zona horaria y corte semanal',
     ]);
     expect(el.textContent).toContain('no altera las semanas ya publicadas');
@@ -116,6 +119,32 @@ describe('RulesPage', () => {
     await settle();
     expect(el.querySelector('#sec-lunch')?.parentElement?.querySelector('[role="alert"]')?.textContent).toContain('debe estar entre 1 y 480');
     expect(el.textContent).not.toContain('Guardado.');
+  });
+
+  it('has the checkbox to publish inactive zones, with its help text, and saves it', async () => {
+    const box = el.querySelector<HTMLInputElement>('#include-inactive-zones')!;
+    expect(box.checked).toBeFalse();
+    expect(el.textContent).toContain('Publicar también las zonas inactivas');
+    expect(el.textContent).toContain(
+      'Si está marcada, hay que asignar a todas las personas de la imagen, también las de zonas inactivas, y se publican todas.',
+    );
+    box.checked = true;
+    box.dispatchEvent(new Event('change'));
+    button('Guardar publicación').click();
+    await settle();
+    expect(service.saveSettings).toHaveBeenCalledWith({ include_inactive_zones: true, auto_publish: true });
+  });
+
+  it('has the auto-publish checkbox, on by default, with its help text, and saves it', async () => {
+    const box = el.querySelector<HTMLInputElement>('#auto-publish')!;
+    expect(box.checked).toBeTrue();
+    expect(el.textContent).toContain('Publicar automáticamente si no hay pendientes');
+    expect(el.textContent).toContain('Al terminar de leer la imagen se publica sola solo si se leyó completa, sin pendientes en rojo ni celdas de baja confianza.');
+    box.checked = false;
+    box.dispatchEvent(new Event('change'));
+    button('Guardar publicación').click();
+    await settle();
+    expect(service.saveSettings).toHaveBeenCalledWith({ include_inactive_zones: false, auto_publish: false });
   });
 
   it('saves the entries of the week', async () => {

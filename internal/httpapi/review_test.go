@@ -133,7 +133,7 @@ func newReviewEnvWith(t *testing.T, newcomer bool, mod func(*jobs.Config)) *revi
 	if err != nil {
 		t.Fatal(err)
 	}
-	workflow.Redraft(&ex, workflow.Names(emps), rules)
+	workflow.Redraft(&ex, workflow.Catalog{Employees: emps}, rules)
 	if err := env.st.CompleteExtraction(ctx, up.ID, ex); err != nil {
 		t.Fatal(err)
 	}
@@ -209,6 +209,51 @@ func quote(s string) string {
 		panic(err)
 	}
 	return string(b)
+}
+
+// A review that pointed at a deleted employee or zone keeps loading: the row
+// loses the reference and the problems ask to assign it again.
+func TestReviewSurvivesDeletingWhatItReferenced(t *testing.T) {
+	env := newReviewEnv(t, true)
+	ctx := context.Background()
+
+	// Employee: Andrea has no published history, so she can be deleted.
+	env.want(env.admin(http.MethodDelete, "/api/admin/employees/"+strconv.FormatInt(env.andrea.ID, 10), ""), http.StatusNoContent)
+	out := env.api(http.MethodGet, env.path(""), "", http.StatusOK)
+	if dig(t, out, "rows", 2, "employee_id") != nil {
+		t.Errorf("row of the deleted employee = %v, want no employee_id", dig(t, out, "rows", 2))
+	}
+	if !hasRowProblem(dig(t, out, "problems").([]any), 2) {
+		t.Errorf("problems = %v, want the one of row 3 asking to assign an employee", dig(t, out, "problems"))
+	}
+
+	// Zone: a zone without employees is assigned to the newcomer row, then deleted.
+	zone, err := env.st.CreateZone(ctx, nil, store.Zone{Name: "Zona temporal", Active: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	zid := strconv.FormatInt(zone.ID, 10)
+	env.api(http.MethodPut, env.path("/rows"), `{"rows":[{"row":3,"zone_id":`+zid+`}]}`, http.StatusOK)
+	env.want(env.admin(http.MethodDelete, "/api/admin/zones/"+zid, ""), http.StatusNoContent)
+	out = env.api(http.MethodGet, env.path(""), "", http.StatusOK)
+	if dig(t, out, "rows", 3, "zone_id") != nil {
+		t.Errorf("row of the deleted zone = %v, want no zone_id", dig(t, out, "rows", 3))
+	}
+	if !hasRowProblem(dig(t, out, "problems").([]any), 3) {
+		t.Errorf("problems = %v, want the one of row 4 asking to assign an employee", dig(t, out, "problems"))
+	}
+}
+
+// hasRowProblem reports whether problems holds the one of the row at index
+// (from 0) that asks to assign an employee: "Fila N («…»): asigna un colaborador…".
+func hasRowProblem(problems []any, index int) bool {
+	prefix := "Fila " + strconv.Itoa(index+1) + " ("
+	for _, p := range problems {
+		if s, _ := p.(string); strings.HasPrefix(s, prefix) && strings.Contains(s, "asigna un colaborador") {
+			return true
+		}
+	}
+	return false
 }
 
 func truncate(s string) string {
