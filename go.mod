@@ -3,7 +3,7 @@ module github.com/Ardoger/dailyworktime
 go 1.26.10
 
 require (
-	github.com/anthropics/anthropic-sdk-go/v2 v2.22.0
+	github.com/anthropics/anthropic-sdk-go/v2 v2.27.0
 	github.com/chromedp/cdproto v0.0.0-20250724212937-08a3db8b4327
 	github.com/chromedp/chromedp v0.14.2
 	github.com/go-chi/chi/v5 v5.5.0
