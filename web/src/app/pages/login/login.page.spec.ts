@@ -125,11 +125,23 @@ describe('LoginPage', () => {
     expect(el.querySelector('.telegram [role="alert"]')?.textContent).toContain('No se completó');
   });
 
-  it('sends the widget answer to the server as it came and goes to /mi-horario', async () => {
+  it('sends the widget answer to the server as it came and goes to /sku', async () => {
     loginTelegram.and.resolveTo({ role: 'employee', id: 7, name: 'Lola' });
     await signInWithTelegram(telegramUser);
     expect(loginTelegram).toHaveBeenCalledWith(telegramUser);
+    expect(navigate).toHaveBeenCalledWith('/sku');
+  });
+
+  it('takes an employee back to the page they came from, never to another site', async () => {
+    loginTelegram.and.resolveTo({ role: 'employee', id: 7 });
+    fixture.componentRef.setInput('volver', '/mi-horario');
+    await signInWithTelegram(telegramUser);
     expect(navigate).toHaveBeenCalledWith('/mi-horario');
+
+    navigate.calls.reset();
+    fixture.componentRef.setInput('volver', '//evil.example/x');
+    await signInWithTelegram(telegramUser);
+    expect(navigate).toHaveBeenCalledOnceWith('/sku');
   });
 
   it('explains how to link the account when the server answers 403', async () => {
@@ -208,17 +220,11 @@ describe('LoginPage', () => {
     expect(navigate).toHaveBeenCalledWith('/proximamente/reglas');
   });
 
-  it('sends an admin to the admin home and an employee to /mi-horario', async () => {
+  it('sends an admin to /sku', async () => {
     login.and.resolveTo({ role: 'admin', id: 1 });
     fill('ana@example.org', 'una clave muy larga');
     await submit();
-    expect(navigate).toHaveBeenCalledWith('/inicio');
-
-    navigate.calls.reset();
-    login.and.resolveTo({ role: 'employee', id: 7 });
-    fill('ana@example.org', 'una clave muy larga');
-    await submit();
-    expect(navigate).toHaveBeenCalledWith('/mi-horario');
+    expect(navigate).toHaveBeenCalledWith('/sku');
   });
 
   it('never follows a way back to another site', async () => {
@@ -226,7 +232,7 @@ describe('LoginPage', () => {
     fixture.componentRef.setInput('volver', '//evil.example/x');
     fill('ana@example.org', 'una clave muy larga');
     await submit();
-    expect(navigate).toHaveBeenCalledWith('/inicio');
+    expect(navigate).toHaveBeenCalledWith('/sku');
   });
 
   it('shows the generic message on invalid credentials and clears the password', async () => {

@@ -1,0 +1,28 @@
+<dialog #dialog class="modal-dialog" aria-labelledby="scanner-title" (close)="finish()">
+  <div class="modal-header">
+    <h2 id="scanner-title">Escanear código de barras</h2>
+  </div>
+  <div class="modal-body">
+    <video #video playsinline muted aria-label="Imagen de la cámara" [hidden]="!!error()"></video>
+    @if (error()) {
+      <div class="alert alert-danger" role="alert">{{ error() }} También puedes cerrar y escribir el SKU a mano.</div>
+    }
+    <p class="status" role="status">
+      @if (notice()) {
+        {{ notice() }}
+      } @else if (live()) {
+        Apunta al código de barras, con las barras en vertical.
+      } @else if (!error()) {
+        Abriendo la cámara…
+      }
+    </p>
+  </div>
+  <div class="modal-footer">
+    @if (error()) {
+      <button type="button" class="btn btn-primary" data-testid="scanner-retry" (click)="closeButton.focus(); start()">
+        Reintentar
+      </button>
+    }
+    <button #closeButton type="button" class="btn" autofocus data-testid="scanner-close" (click)="finish()">Cerrar</button>
+  </div>
+</dialog>

@@ -1,12 +1,35 @@
 import { Routes } from '@angular/router';
 
 import { adminGuard } from './core/auth/admin.guard';
+import { authGuard } from './core/auth/auth.guard';
 import { employeeGuard } from './core/auth/employee.guard';
 
 // Paths are in Spanish so they never clash with the /api routes that share the origin.
-// `bare` routes render without the admin layout (sidebar, topnav).
+// `bare` routes render without any navigation. `employee` routes show employees their own (SKU, Mi horario) instead of
+// the admin layout (sidebar, topnav).
 export const routes: Routes = [
-  { path: '', pathMatch: 'full', redirectTo: 'inicio' },
+  { path: '', pathMatch: 'full', redirectTo: 'sku' },
+  {
+    path: 'sku',
+    title: 'SKU · Horarios',
+    data: { employee: true, breadcrumb: 'SKU' },
+    canActivate: [authGuard],
+    loadComponent: () => import('./pages/sku/sku.page').then((m) => m.SkuPage),
+  },
+  {
+    path: 'sku/agregar',
+    title: 'Agregar SKU · Horarios',
+    data: { employee: true, breadcrumb: 'Agregar SKU' },
+    canActivate: [authGuard],
+    loadComponent: () => import('./pages/sku-add/sku-add.page').then((m) => m.SkuAddPage),
+  },
+  {
+    path: 'sku/agregar/:sku',
+    title: 'Agregar SKU · Horarios',
+    data: { employee: true, breadcrumb: 'Agregar SKU' },
+    canActivate: [authGuard],
+    loadComponent: () => import('./pages/sku-add/sku-add.page').then((m) => m.SkuAddPage),
+  },
   {
     path: 'entrar',
     title: 'Entrar · Horarios',
@@ -28,7 +51,7 @@ export const routes: Routes = [
   {
     path: 'mi-horario',
     title: 'Mi horario · Horarios',
-    data: { bare: true },
+    data: { employee: true },
     canActivate: [employeeGuard],
     loadComponent: () => import('./pages/my-schedule/my-schedule.page').then((m) => m.MySchedulePage),
   },
@@ -88,5 +111,5 @@ export const routes: Routes = [
     canActivate: [adminGuard],
     loadComponent: () => import('./pages/soon/soon.page').then((m) => m.SoonPage),
   },
-  { path: '**', redirectTo: 'inicio' },
+  { path: '**', redirectTo: 'sku' },
 ];

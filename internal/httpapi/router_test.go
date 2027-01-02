@@ -88,7 +88,7 @@ func TestSecurityHeaders(t *testing.T) {
 		"X-Content-Type-Options":       "nosniff",
 		"X-Frame-Options":              "DENY",
 		"Referrer-Policy":              "strict-origin-when-cross-origin",
-		"Permissions-Policy":           "camera=(), microphone=(), geolocation=(), payment=()",
+		"Permissions-Policy":           "camera=(self),microphone=(), geolocation=(), payment=()",
 		"Cross-Origin-Opener-Policy":   "same-origin-allow-popups",
 		"Cross-Origin-Resource-Policy": "same-origin",
 		"Cache-Control":                "no-store",
@@ -172,6 +172,10 @@ func TestProtectedGroupsAnswer401(t *testing.T) {
 		{http.MethodGet, "/api/me"},
 		{http.MethodGet, "/api/me/schedule"},
 		{http.MethodDelete, "/api/me/anything/deep"},
+		{http.MethodGet, "/api/skus"},
+		{http.MethodPost, "/api/skus"},
+		{http.MethodGet, "/api/skus/12345/history"},
+		{http.MethodGet, "/api/skus/1/photo"},
 	} {
 		rec := do(t, h, httptest.NewRequest(tc.method, tc.path, nil))
 		if rec.Code != http.StatusUnauthorized {
@@ -190,7 +194,7 @@ func TestProtectedGroupsAnswer401(t *testing.T) {
 }
 
 func TestGroupRequiresRole(t *testing.T) {
-	for _, role := range []Role{0, RoleEmployee + 1} {
+	for _, role := range []Role{0, RoleAuthenticated + 1} {
 		func() {
 			defer func() {
 				if recover() == nil {

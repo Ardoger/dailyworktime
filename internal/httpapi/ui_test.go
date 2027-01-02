@@ -3,8 +3,10 @@ package httpapi
 import (
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -113,6 +115,72 @@ func TestServiceWorkerFilesAndCSP(t *testing.T) {
 	rec = do(t, h, httptest.NewRequest(http.MethodGet, "/manifest.webmanifest", nil))
 	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/manifest+json") {
 		t.Errorf("manifest Content-Type = %q", ct)
+	}
+}
+
+// TestCSPOpensBlobOnlyToImages covers the preview of a photo before it is
+// uploaded: blob: is an image source and nothing else, in the page and in the
+// shell of the service worker.
+func TestCSPOpensBlobOnlyToImages(t *testing.T) {
+	h := uiRouter(testFS())
+	for _, p := range []string{"/", "/sku", "/index.html"} {
+		csp := do(t, h, httptest.NewRequest(http.MethodGet, p, nil)).Header().Get("Content-Security-Policy")
+		for name, sources := range cspDirectives(csp) {
+			if name == "img-src" {
+				if !slices.Equal(sources, []string{"'self'", "data:", "blob:"}) {
+					t.Errorf("%s img-src = %v", p, sources)
+				}
+			} else if slices.Contains(sources, "blob:") {
+				t.Errorf("%s: %s allows blob:", p, name)
+			}
+		}
+		if strings.Contains(csp, "unsafe-eval") || strings.Contains(csp, "coppel") {
+			t.Errorf("%s CSP = %q", p, csp)
+		}
+	}
+}
+
+// TestServiceWorkerCachesOnlyTheSchedule reads the real configuration of the
+// worker: no other answer of the API (prices, photos) may be kept.
+func TestServiceWorkerCachesOnlyTheSchedule(t *testing.T) {
+	raw, err := os.ReadFile("../../web/ngsw-config.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type group struct {
+		URLs      []string `json:"urls"`
+		Resources struct {
+			Files []string `json:"files"`
+			URLs  []string `json:"urls"`
+		} `json:"resources"`
+	}
+	var cfg struct {
+		NavigationURLs []string `json:"navigationUrls"`
+		AssetGroups    []group  `json:"assetGroups"`
+		DataGroups     []group  `json:"dataGroups"`
+	}
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(cfg.NavigationURLs, "!/api/**") {
+		t.Errorf("navigationUrls = %v", cfg.NavigationURLs)
+	}
+	var cached []string
+	for _, g := range cfg.DataGroups {
+		cached = append(cached, g.URLs...)
+	}
+	if !slices.Equal(cached, []string{"/api/me/schedule", "/api/me/schedule?week=*"}) {
+		t.Errorf("data groups cache %v", cached)
+	}
+	for _, g := range cfg.AssetGroups {
+		for _, f := range g.Resources.Files {
+			if f == "/**" || strings.HasPrefix(f, "/api") {
+				t.Errorf("asset group caches %s", f)
+			}
+		}
+		if len(g.Resources.URLs) != 0 {
+			t.Errorf("asset group caches the URLs %v", g.Resources.URLs)
+		}
 	}
 }
 

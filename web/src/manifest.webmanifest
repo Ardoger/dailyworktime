@@ -1,10 +1,10 @@
 {
   "name": "dailyworktime",
   "short_name": "Horarios",
-  "description": "Consulta tu horario semanal.",
+  "description": "Consulta precios por SKU y tu horario semanal.",
   "lang": "es",
   "id": "/mi-horario",
-  "start_url": "/mi-horario",
+  "start_url": "/sku",
   "scope": "/",
   "display": "standalone",
   "background_color": "#f8f8f8",

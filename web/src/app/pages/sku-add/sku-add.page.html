@@ -1,0 +1,101 @@
+<div class="add">
+  <h1>Agregar producto / SKU</h1>
+
+  @if (valid()) {
+    <form class="card" (submit)="save($event)" novalidate [attr.aria-busy]="saving()">
+      <div class="form-field">
+        <label for="add-sku">SKU</label>
+        <input
+          id="add-sku"
+          class="input"
+          type="text"
+          inputmode="numeric"
+          pattern="[0-9]*"
+          maxlength="32"
+          autocomplete="off"
+          placeholder="Solo números"
+          required
+          [value]="code()"
+          [disabled]="saving()"
+          (input)="onCode($event)"
+        />
+        <button
+          type="button"
+          class="btn btn-outline-primary scan"
+          data-testid="scan"
+          [disabled]="saving()"
+          (click)="scanning.set(true)"
+        >
+          <i class="simple-icon-camera" aria-hidden="true"></i> Escanear código de barras
+        </button>
+      </div>
+      <div class="form-field">
+        <label for="add-price">Precio</label>
+        <input
+          id="add-price"
+          class="input"
+          type="text"
+          inputmode="decimal"
+          autocomplete="off"
+          placeholder="1299.50"
+          required
+          [value]="price()"
+          [disabled]="saving()"
+          (input)="onPrice($event)"
+        />
+      </div>
+
+      <div class="form-field" role="group" aria-labelledby="add-photo">
+        <strong id="add-photo">Foto</strong>
+        @if (preview()) {
+          <img class="preview" [src]="preview()" alt="Vista previa de la foto" />
+        }
+        <div class="sources">
+          <div>
+            <input
+              id="add-camera"
+              class="visually-hidden"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              capture="environment"
+              [disabled]="saving()"
+              (change)="onPick($event)"
+            />
+            <label class="btn" for="add-camera"><i class="simple-icon-camera" aria-hidden="true"></i> Tomar foto</label>
+          </div>
+          <div>
+            <input
+              id="add-gallery"
+              class="visually-hidden"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              [disabled]="saving()"
+              (change)="onPick($event)"
+            />
+            <label class="btn" for="add-gallery"><i class="simple-icon-picture" aria-hidden="true"></i> Elegir de galería</label>
+          </div>
+        </div>
+        <span class="form-hint">PNG, JPG o WebP. Máximo 10 MB.</span>
+      </div>
+
+      @if (error()) {
+        <div class="alert alert-danger" role="alert">{{ error() }}</div>
+      }
+      @if (saving()) {
+        <p class="text-muted" role="status">Subiendo la foto y guardando el precio…</p>
+      }
+
+      <div class="options">
+        <button type="submit" class="btn btn-primary" [disabled]="saving()">{{ saving() ? 'Guardando…' : 'Guardar' }}</button>
+        <a class="btn" routerLink="/sku" [queryParams]="{ q: sku() || null }">Cancelar</a>
+      </div>
+    </form>
+
+    @if (scanning()) {
+      <app-barcode-scanner (detected)="onScanned($event)" (closed)="scanning.set(false)" />
+    }
+  } @else {
+    <div class="alert alert-danger" role="alert">El SKU debe tener de 1 a 32 dígitos, solo números.</div>
+    <a class="btn btn-primary" routerLink="/sku">Buscar otro SKU</a>
+  }
+</div>

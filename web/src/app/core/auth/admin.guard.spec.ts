@@ -32,8 +32,10 @@ describe('adminGuard', () => {
     expect(TestBed.inject(Router).serializeUrl(result as UrlTree)).toBe('/entrar?volver=%2Fproximamente%2Freglas');
   });
 
-  it('does not let an employee into the admin pages', async () => {
+  it('does not let an employee into the admin pages: sends them to /sku', async () => {
     load.and.resolveTo({ role: 'employee', id: 7 });
-    expect(await run('/inicio')).toBeInstanceOf(UrlTree);
+    const result = await run('/inicio');
+    expect(result).toBeInstanceOf(UrlTree);
+    expect(TestBed.inject(Router).serializeUrl(result as UrlTree)).toBe('/sku');
   });
 });

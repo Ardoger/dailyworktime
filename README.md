@@ -28,7 +28,7 @@ Definidas en `internal/config/config.go`; ejemplo comentado en `.env.example`. L
 | `MIGRATE_DATABASE_URL` | Dueño del esquema para `migrate`; vacío usa `DATABASE_URL`. |
 | `HTTP_ADDR` | Dirección de escucha (por defecto `127.0.0.1:8080`). |
 | `PUBLIC_URL` | URL pública; `https://` activa HSTS y la cookie `__Host-`; obligatoria con `SMTP_HOST`. |
-| `STORAGE_DIR` | Originales y PNG (por defecto `storage`). |
+| `STORAGE_DIR` | Originales (`uploads/`), PNG (`renders/`) y fotos de productos (`skus/`); por defecto `storage`. |
 | `SESSION_SECRET` | Mínimo 32 caracteres; firma el `XSRF-TOKEN`. |
 | `TRUSTED_PROXY` | IP o CIDR (separados por coma) del proxy cuyo `X-Forwarded-For` se acepta. |
 | `TEXT_READER` | `ocr` (por defecto) o `claude`. |
@@ -42,8 +42,8 @@ Definidas en `internal/config/config.go`; ejemplo comentado en `.env.example`. L
 
 ## Rutas de la web
 
-`/entrar`, `/recuperar` y `/restablecer` (públicas), `/mi-horario` (colaborador), `/inicio` (admin) y, de admin,
-`/admin/reglas`, `/admin/subir`, `/admin/revision/:id`, `/admin/semanas`, `/admin/semana/:start`,
+`/entrar`, `/recuperar` y `/restablecer` (públicas), `/sku`, `/sku/agregar` y `/sku/agregar/:sku` (colaborador y admin; `/sku` es la
+pantalla principal tras entrar), `/mi-horario` (colaborador), `/inicio` (admin) y, de admin, `/admin/reglas`, `/admin/subir`, `/admin/revision/:id`, `/admin/semanas`, `/admin/semana/:start`,
 `/admin/colaboradores` y `/proximamente/:section`. Detalle de la app: `web/CLAUDE.md`.
 
 ## API (resumen)
@@ -61,15 +61,16 @@ Todo cuelga de `/api`. Sesión por cookie; las peticiones que mutan llevan `X-XS
   `/admin/config/statuses`, `/admin/zones` y `/admin/employees`. `DELETE /api/admin/zones/{id}` y
   `DELETE /api/admin/employees/{id}` eliminan solo registros sin historial publicado; si tienen referencias responden 409.
 - Colaborador: `GET /me/schedule?week=current|next` y `GET /me/schedule.png` (este último solo con el render activo).
+- SKU (colaborador o admin): `GET /skus?q={sku}`, `GET /skus/{sku}/history`, `GET /skus/{id}/photo` y `POST /skus`.
 - Sin sesión `401`; con otro rol `403`.
 
 ## PWA
 
 La app se compila con service worker (`web/ngsw-config.json`, solo en builds de producción) y
-`manifest.webmanifest` (`start_url` `/mi-horario`, `display` `standalone`). Se instala desde el navegador (Chrome/Edge:
+`manifest.webmanifest` (`start_url` `/sku`, `display` `standalone`). Se instala desde el navegador (Chrome/Edge:
 «Instalar»; iOS: «Añadir a pantalla de inicio»). El shell se precarga y las respuestas de `/api/me/schedule` se
 guardan hasta 28 días: sin red, `/mi-horario` muestra el último horario con el aviso «Sin conexión». Al cerrar sesión
-se borra esa caché.
+se borra esa caché. Los precios y fotos de `/api/skus` nunca se guardan: la sección SKU necesita conexión.
 
 ## Correo
 
@@ -160,12 +161,13 @@ go run ./cmd/dailyworktime admin set-telegram ana@example.org 123456789
 
 - Colaboradores: `/start`, `/vincular` (zona y nombre con botones; queda una solicitud pendiente que vence a los 7
   días), `/horario` y `/siguiente` (su PNG, solo con la vinculación aprobada) y `/desvincular`. Una cuenta de Telegram
-  tiene a lo más una vinculación activa y un colaborador a lo más una aprobada.
+  tiene a lo más una vinculación activa y un colaborador a lo más una aprobada. También guardan precios de productos
+  (ver abajo).
 - Admins: reciben cada solicitud con botones Aprobar/Rechazar (se comprueba que quien pulsa es admin y que la solicitud
   sigue pendiente y vigente; cada decisión queda en `audit_log`). Enviar la imagen semanal (mejor como archivo que como
   foto) crea una subida con las mismas validaciones que la web y el bot responde con el enlace a `/admin/revision/{id}`.
-- Límites: 10 mensajes o botones por minuto y usuario, 10 imágenes por hora y admin. Se ignoran grupos, canales y
-  bots. El token nunca aparece en logs ni errores.
+- Límites: 10 mensajes o botones por minuto y usuario, 10 imágenes de horario por hora y admin, 60 productos por hora y
+  usuario (contados aparte de los de la web) y 10 MB por imagen. Se ignoran grupos, canales y bots. El token nunca aparece en logs ni errores.
 - Entrar en la web: `/entrar` muestra el botón «Entrar con Telegram» si además se define `TELEGRAM_BOT_USERNAME`
   (nombre público del bot). El botón es nuestro: carga `telegram-widget.js` sin atributos `data-*` y llama a
   `Telegram.Login.auth({bot_id, request_access})` con su propia función de respuesta, porque el `data-onauth` del widget
@@ -185,6 +187,30 @@ go run ./cmd/dailyworktime admin set-telegram ana@example.org 123456789
   service worker con sus cabeceras, se sirve tal cual se compiló y sin nonce: su CSP permite los scripts en línea por
   su hash SHA-256 (calculado al arrancar) y, solo ahí, `style-src 'unsafe-inline'`, porque Angular añade los estilos
   de los componentes al ejecutarse y sin red no hay nonce fresco que darles.
+
+### Guardar un precio desde el bot
+
+Un colaborador con la vinculación aprobada, o un admin, envía la foto del producto (como foto o como archivo) con el SKU y
+el precio en el pie de foto. El bot responde con el SKU, el precio y quién lo guardó, y la captura queda en el historial
+igual que las de la web (ver «SKU: precios y fotos de productos»). Formatos aceptados:
+
+```text
+517262 1299
+517262 $1,299.50
+SKU 517262 1299
+/sku 517262 1299
+```
+
+- El SKU son de 1 a 32 dígitos; con menos de 5 hay que escribir `SKU` delante, porque «14 20» puede ser una semana. En el
+  precio, el punto separa los centavos (máximo 2) y la coma solo los miles: `1,50` y `1.299` se rechazan por ambiguos.
+- Si el pie no se entiende, o un colaborador envía la foto sin pie, el bot explica el formato y no guarda nada. Sin una
+  vinculación aprobada indica `/vincular` y no descarga la foto.
+- **Horarios**: la imagen de un admin sin pie, o con un pie que no intenta ser un producto («Semana del 14 al 20»,
+  «14/12/2026»), sigue siendo el horario semanal. Nunca lo es si el pie menciona SKU o `$`, lleva un número de 5 dígitos o
+  más que no sea una fecha, o son solo números que no forman una fecha: si no es un producto válido, el bot explica el
+  formato.
+- En un álbum, Telegram pone el pie en una sola foto: se guarda esa, y las demás de un admin no se toman como horario. Por
+  eso las imágenes de horario enviadas en álbum tardan 2 segundos más.
 
 ## Sesiones y CSRF
 
@@ -242,6 +268,56 @@ go run ./cmd/dailyworktime admin set-telegram ana@example.org 123456789
 - `GET /api/admin/uploads` lista las 20 últimas y `GET /api/admin/uploads/{id}` da estado, semana y error.
 - `serve` arranca los workers de River y, al apagarse, les da el tiempo restante del apagado ordenado; los que no
   terminan se reintentan en el siguiente arranque. River UI no se incluye.
+
+## SKU: precios y fotos de productos
+
+Cada captura (SKU, precio, foto, fecha y quién la guardó) es una fila nueva de `sku_entries` (migración 00014): nada se
+sobrescribe. Las cuatro rutas piden sesión de colaborador activo o de admin.
+
+En la web, `/sku` (con `?q={sku}`) busca por número y muestra la captura más reciente: el precio y la fecha van en azul si
+son de hoy, en amarillo si son de ayer y en rojo, con el aviso «Quizá cambió el precio», si son más viejos. Desde ahí se
+ven los datos anteriores, la página del producto en Coppel y el alta (`/sku/agregar/:sku`) de un SKU nuevo o de otro precio.
+
+- `GET /api/skus?q={sku}` responde `{"latest", "history_count"}`: la captura más reciente y el total de capturas del SKU;
+  `404` si no hay ninguna. `GET /api/skus/{sku}/history` responde `{"items"}` con las 50 más recientes. Cada captura lleva
+  `id`, `sku`, `price` (texto con 2 decimales), `saved_by`, `created_at`, `photo_url` y `age_status` (`today`, `yesterday`
+  u `older`, por día natural); la fecha y la antigüedad usan la zona horaria de las reglas.
+- `GET /api/skus/{id}/photo` entrega la foto optimizada (JPEG); `{id}` es el de la captura, no el SKU.
+- `POST /api/skus` (multipart con `sku`, `price` y `photo`, una vez cada uno; cualquier otro campo responde `400`) guarda
+  una captura y responde `201` con ella. SKU: de 1 a 32 dígitos. Precio: de 0 a 9999999999.99, con punto y máximo 2
+  decimales. Foto: PNG, JPEG o WebP por contenido, máximo 10 MB, 8000 píxeles por lado y 32 megapíxeles (`413`; otro
+  tipo, `415`). Lleva `X-XSRF-TOKEN` como toda escritura y admite 60 capturas por hora y persona (`429` con `Retry-After`).
+- El autor sale siempre de la sesión. `saved_by` es el nombre del colaborador y se conserva aunque se elimine; las
+  capturas de un admin dicen «Administrador» (su correo no se muestra) y quedan en `audit_log` como `sku.create`.
+- La foto se reduce a 1280 píxeles como máximo por lado, se endereza según su orientación EXIF, se aplana sobre blanco y se
+  guarda como JPEG sin metadatos en `STORAGE_DIR/skus/` con un nombre aleatorio. Si la captura no se puede guardar en la
+  base, la foto se borra. El respaldo de `deploy/backup/backup.sh` copia todo el volumen de `STORAGE_DIR`, así que incluye
+  esta carpeta.
+
+### Lector de código de barras
+
+«Escanear código de barras», en la búsqueda y en el alta, lee con la cámara (la trasera, si hay) códigos EAN-13, EAN-8, UPC-A,
+UPC-E, Code 128, Code 39 e ITF; no lee QR. En la búsqueda el código se busca solo; en el alta rellena el SKU. Solo valen códigos
+de 1 a 32 dígitos: con otro contenido avisa y sigue leyendo. El SKU siempre se puede escribir a mano.
+
+- **Necesita HTTPS**: los navegadores solo dan la cámara en páginas seguras. `http://localhost` y `http://127.0.0.1` también
+  valen para desarrollo, pero no la IP de la red local (`http://192.168.…`): para probar en un teléfono hace falta HTTPS.
+
+  | Navegador | Cómo lee |
+  | --- | --- |
+  | Los que tienen `BarcodeDetector` con los siete formatos (Chrome y Edge en Android) | Detector del navegador |
+  | El resto: Safari y los demás de iPhone y iPad, Firefox y los de escritorio sin ese detector | `@zxing/library` |
+
+- `@zxing/library` es JavaScript puro, sin WebAssembly ni `eval`, y se sirve desde el propio servidor: la CSP no cambia. Va en un
+  archivo aparte que la página pide solo al abrir el lector en un navegador que lo necesita (el service worker, ya instalado, lo
+  descarga en segundo plano como el resto de la app).
+- UPC-E lo lee un decodificador propio (`web/src/app/core/scanner/upc-e-reader.ts`), porque el de `@zxing/library` 0.21.3 no
+  funciona. Entrega los 8 dígitos impresos.
+- Con `@zxing/library`, un ITF se lee si tiene 6, 8, 10, 12, 14 o más dígitos: uno de 2 o 4 puede ser un trozo de otro más largo,
+  así que se ignora y hay que escribirlo a mano.
+- La imagen de la cámara no sale del dispositivo ni se guarda. La cámara se apaga al leer un código, al cerrar, al cambiar de
+  página y cuando la app pasa a segundo plano.
+- Sin permiso, sin cámara o sin HTTPS, el lector explica el motivo. El permiso se cambia en los ajustes del navegador para el sitio.
 
 ## Lectura del texto con OCR local (por defecto)
 

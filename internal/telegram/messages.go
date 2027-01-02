@@ -3,14 +3,16 @@ package telegram
 // Texts the bot sends (UI text in Spanish). Plain text: no parse mode, so a
 // name read from an image or a Telegram profile is never interpreted.
 const (
-	msgHelp = "Hola. Con este bot recibes tu horario semanal.\n\n" +
+	msgHelp = "Hola. Con este bot recibes tu horario semanal y guardas precios de productos.\n\n" +
 		"/vincular: elige tu zona y tu nombre; un administrador aprueba la solicitud.\n" +
 		"/horario: tu horario de esta semana.\n" +
 		"/siguiente: tu horario de la semana siguiente.\n" +
-		"/desvincular: quita la vinculación de tu cuenta."
+		"/desvincular: quita la vinculación de tu cuenta.\n\n" +
+		"Para guardar un precio necesitas la vinculación aprobada. " + msgSKUFormat
 
-	msgHelpAdmin = "\n\nComo administrador: envía la imagen semanal y te respondo con el enlace a su revisión " +
-		"(mejor como archivo que como foto). Las solicitudes de vinculación te llegan con botones Aprobar y Rechazar."
+	msgHelpAdmin = "\n\nComo administrador: envía la imagen semanal sin pie de foto y te respondo con el enlace a su revisión " +
+		"(mejor como archivo que como foto). Con un SKU y un precio en el pie se guarda como producto, no como horario. " +
+		"Las solicitudes de vinculación te llegan con botones Aprobar y Rechazar."
 
 	msgUnknown         = "No entendí ese mensaje. Escribe /start para ver los comandos."
 	msgSlowDown        = "Demasiados mensajes seguidos. Espera un minuto y vuelve a intentarlo."
@@ -47,7 +49,6 @@ const (
 	msgLinkEnded     = "Un administrador quitó tu vinculación como %s. Ya no recibirás tu horario aquí; pide /vincular si fue un error."
 
 	// Uploads.
-	msgImageNotAdmin  = "Solo un administrador puede enviar la imagen del horario."
 	msgUploadLimit    = "Llegaste al máximo de imágenes por hora. Intenta más tarde."
 	msgUploadTooLarge = "La imagen supera el máximo de 10 MB."
 	msgUploadType     = "El archivo debe ser una imagen PNG, JPEG o WebP."
@@ -57,4 +58,20 @@ const (
 	msgUploadFailed   = "No pude descargar la imagen. Inténtalo de nuevo."
 	msgUploadDone     = "Recibí la imagen (subida #%d, semana del %s al %s). Revísala aquí:\n%s"
 	msgPreferFile     = "\n\nConsejo: la próxima vez envíala como archivo; como foto, Telegram la comprime y se lee peor."
+
+	// Products.
+	msgSKUFormat = "Envía la foto del producto con el SKU y el precio en el pie de foto, por ejemplo:\n" +
+		"517262 1299\n" +
+		"517262 $1,299.50\n" +
+		"SKU 517262 1299\n" +
+		"/sku 517262 1299\n" +
+		"El SKU son solo dígitos (con menos de 5, escribe SKU delante). En el precio, el punto separa los centavos y la " +
+		"coma solo los miles."
+
+	msgSKUBadCaption  = "No entendí el SKU y el precio del pie de foto, así que no guardé nada.\n\n"
+	msgSKUNotSchedule = "\n\nTampoco la tomé como horario: si lo era, envíala de nuevo sin pie de foto."
+	msgSKUAlbum       = "Esta imagen llegó junto con la de un producto y sin su propio SKU y precio: no la guardé ni la tomé como horario. Envíala aparte."
+	msgSKULimit       = "Llegaste al máximo de productos por hora. Intenta más tarde."
+	msgSKUDims        = "La foto supera el máximo de 32 megapíxeles o de 8000 píxeles por lado."
+	msgSKUDone        = "Guardado.\nSKU: %s\nPrecio: $%s\nGuardado por: %s"
 )

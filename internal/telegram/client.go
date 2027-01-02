@@ -99,7 +99,10 @@ func fromModel(u *models.Update) (Update, bool) {
 		if !ok {
 			return Update{}, false
 		}
-		msg := &Message{ChatID: m.Chat.ID, Private: string(m.Chat.Type) == "private", From: from, Text: m.Text}
+		msg := &Message{
+			ChatID: m.Chat.ID, Private: string(m.Chat.Type) == "private", From: from,
+			Text: m.Text, Caption: m.Caption, AlbumID: m.MediaGroupID,
+		}
 		if n := len(m.Photo); n > 0 {
 			largest := m.Photo[n-1]
 			msg.Photo = &File{ID: largest.FileID, Size: int64(largest.FileSize)}

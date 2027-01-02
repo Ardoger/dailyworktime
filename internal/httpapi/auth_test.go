@@ -665,7 +665,8 @@ var routeParam = regexp.MustCompile(`\{[^}]+\}`)
 
 // TestEveryRouteEnforcesItsRole walks every route the router registers:
 // /api/admin and /api/me answer 401 without a session and 403 with a session
-// of the other role; public routes are an explicit list.
+// of the other role, /api/skus lets both roles in; public routes are an
+// explicit list.
 func TestEveryRouteEnforcesItsRole(t *testing.T) {
 	env := newAuthEnv(t, true, nil, func(d *Deps) { d.Recovery = auth.NewRecovery(auth.RecoveryConfig{}) })
 	adminTok := env.login()
@@ -690,7 +691,7 @@ func TestEveryRouteEnforcesItsRole(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var admin, me int
+	var admin, me, skus int
 	for _, rt := range routes {
 		path := strings.ReplaceAll(routeParam.ReplaceAllString(rt.pattern, "1"), "*", "x/y")
 		method := rt.method
@@ -705,9 +706,20 @@ func TestEveryRouteEnforcesItsRole(t *testing.T) {
 		case strings.HasPrefix(path, "/api/me"):
 			me++
 			wrong = adminTok
+		case strings.HasPrefix(path, "/api/skus"):
+			skus++
+			if got := env.status(method, path, "", false); got != http.StatusUnauthorized {
+				t.Errorf("%s %s without session = %d, want 401", method, path, got)
+			}
+			for _, tok := range []string{empTok, adminTok} {
+				if got := env.status(method, path, tok, true); got == http.StatusUnauthorized || got == http.StatusForbidden {
+					t.Errorf("%s %s with a session = %d, want it allowed", method, path, got)
+				}
+			}
+			continue
 		default:
 			if !slices.Contains(public, rt.method+" "+rt.pattern) {
-				t.Errorf("route %s %s is outside /api/admin and /api/me and not in the public list", rt.method, rt.pattern)
+				t.Errorf("route %s %s is outside /api/admin, /api/me and /api/skus and not in the public list", rt.method, rt.pattern)
 			}
 			continue
 		}
@@ -718,8 +730,8 @@ func TestEveryRouteEnforcesItsRole(t *testing.T) {
 			t.Errorf("%s %s with the wrong role = %d, want 403", method, path, got)
 		}
 	}
-	if admin == 0 || me == 0 {
-		t.Errorf("walked %d admin and %d me routes; want some of each (routes: %v)", admin, me, routes)
+	if admin == 0 || me == 0 || skus == 0 {
+		t.Errorf("walked %d admin, %d me and %d skus routes; want some of each (routes: %v)", admin, me, skus, routes)
 	}
 }
 
