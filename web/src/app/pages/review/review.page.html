@@ -8,6 +8,7 @@
     <button type="button" class="btn btn-sm" (click)="load()">Reintentar</button>
   </div>
 } @else if (detail(); as d) {
+  <div [attr.aria-busy]="publishing() !== ''">
   @if (!editable()) {
     <div class="alert alert-info" role="status">
       @if (d.status === 'failed') {
@@ -32,6 +33,9 @@
         <p>
           Semana calculada: <strong>{{ d.week_start }}</strong> a <strong>{{ d.week_end }}</strong>
         </p>
+        @if (d.status === 'published' && d.auto_published) {
+          <p data-testid="auto-published"><span class="badge badge-success">Publicado (automático)</span></p>
+        }
         @if (d.status === 'review') {
           <div class="form-field">
             <label for="week-start">Lunes de la semana</label>
@@ -89,15 +93,15 @@
         <tbody>
           @for (row of d.rows; track row.row) {
             @if (row.kind === 'zone') {
-              <tr class="zone-row">
+              <tr class="zone-row" [class.proposal]="row.proposal === 'new_zone'">
                 <th scope="row" colspan="8">
                   <span>Zona: {{ row.raw_name }}</span>
                   @if (row.proposal === 'new_zone') {
                     <span class="badge badge-warning">Zona nueva</span>
-                    <button type="button" class="btn btn-sm btn-primary" [disabled]="busy() || !editable()"
+                    <button type="button" class="btn btn-sm btn-primary" [disabled]="busy() || frozen()"
                       (click)="acceptProposal(row)">Crear zona «{{ row.raw_name }}»</button>
                   }
-                  <select class="select" [attr.aria-label]="'Zona de la fila ' + (row.row + 1)" [disabled]="busy() || !editable()"
+                  <select class="select" [attr.aria-label]="'Zona de la fila ' + (row.row + 1)" [disabled]="busy() || frozen()"
                     (change)="assignZone(row, value($event))">
                     <option value="" [selected]="row.zone_id === null">Asignar a una zona…</option>
                     @for (z of activeZones(); track z.id) {
@@ -110,19 +114,22 @@
                 </th>
               </tr>
             } @else if (row.kind === 'employee') {
-              <tr>
+              <tr [class.ignored]="row.ignored" [class.proposal]="row.proposal === 'new_employee' && !row.ignored">
                 <th scope="row" class="name-cell">
                   <div class="raw-name">{{ row.raw_name }}</div>
                   @if (row.zone_name) {
                     <div class="text-muted">{{ row.zone_name }}</div>
                   }
+                  @if (row.ignored) {
+                    <span class="badge badge-info">No se publica (zona inactiva)</span>
+                  }
                   @if (row.proposal === 'new_employee') {
                     <span class="badge badge-warning">Nombre nuevo</span>
-                    <button type="button" class="btn btn-sm btn-primary" [disabled]="busy() || !editable()"
+                    <button type="button" class="btn btn-sm btn-primary" [disabled]="busy() || frozen()"
                       (click)="acceptProposal(row)">Aceptar como nuevo</button>
                   }
                   <select class="select" [attr.aria-label]="'Colaborador de la fila ' + (row.row + 1)"
-                    [disabled]="busy() || !editable()" (change)="assignEmployee(row, value($event))">
+                    [disabled]="busy() || frozen()" (change)="assignEmployee(row, value($event))">
                     <option value="" [selected]="row.employee_id === null">Asignar a…</option>
                     @for (e of employeesFor(row); track e.id) {
                       <option [value]="e.id" [selected]="e.id === row.employee_id">{{ e.name }}</option>
@@ -133,22 +140,22 @@
                   }
                 </th>
                 @for (c of row.cells; track c.day) {
-                  <td [class.low]="lowConfidence(c)" [class.edited]="c.corrected_by_admin">
+                  <td [class.low]="lowConfidence(c) && !row.ignored" [class.edited]="c.corrected_by_admin">
                     <input class="input" type="text" maxlength="200"
                       [attr.aria-label]="'Texto de ' + row.raw_name + ', ' + dayName(c.day)"
-                      [value]="cellText(row, c)" [disabled]="!editable()"
+                      [value]="cellText(row, c)" [disabled]="frozen()"
                       (input)="editCell(row, c, { text: value($event) })" />
                     <select class="select" [attr.aria-label]="'Mutador de ' + row.raw_name + ', ' + dayName(c.day)"
-                      [disabled]="!editable()" (change)="editCell(row, c, { mutator: value($event) })">
+                      [disabled]="frozen()" (change)="editCell(row, c, { mutator: value($event) })">
                       <option value="" [selected]="cellMutator(row, c) === ''">Sin mutador</option>
                       @for (m of activeMutators(); track m.id) {
                         <option [value]="m.code" [selected]="m.code === cellMutator(row, c)">{{ m.name }}</option>
                       }
                     </select>
-                    @if (lowConfidence(c)) {
+                    @if (lowConfidence(c) && !row.ignored) {
                       <span class="badge badge-warning">Baja confianza</span>
                     }
-                    @if (c.parse_error) {
+                    @if (c.parse_error && !row.ignored) {
                       <div class="parse-error">{{ c.parse_error }}</div>
                     }
                     @for (w of c.warnings; track $index) {
@@ -211,7 +218,7 @@
 
   @if (editable()) {
     <div class="publish-bar">
-      <button type="button" class="btn btn-primary" [disabled]="!canPublish()" (click)="askPublish()">Publicar</button>
+      <button type="button" class="btn btn-primary" [disabled]="!canPublish() || publishing() !== ''" (click)="askPublish()">Publicar</button>
       @if (d.problems.length > 0) {
         <span class="text-muted">Resuelve los pendientes para publicar.</span>
       } @else if (dirty()) {
@@ -236,6 +243,15 @@
           <button type="button" class="btn" (click)="cancelPublish()">Cancelar</button>
           <button type="button" class="btn btn-primary" (click)="publish()">Publicar</button>
         </div>
+      </div>
+    </div>
+  }
+  </div>
+  @if (publishing() !== '') {
+    <div class="publishing-overlay">
+      <div class="card publishing-card" role="status" aria-live="polite">
+        <span class="spinner" aria-hidden="true"></span>
+        <p>{{ publishing() }}</p>
       </div>
     </div>
   }

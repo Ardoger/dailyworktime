@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 
@@ -37,6 +38,27 @@ type fakeUploads struct {
 	msg       string
 	completed *store.Extraction
 	failSave  bool
+	settings  store.Settings
+	queued    []int64
+	queuedBy  *int64
+	// inactiveZone adds an inactive zone to the catalog.
+	inactiveZone bool
+}
+
+func (f *fakeUploads) Mutators(context.Context) ([]store.Mutator, error) {
+	return nil, nil
+}
+
+func (f *fakeUploads) Statuses(context.Context) ([]store.CellStatus, error) {
+	return nil, nil
+}
+
+func (f *fakeUploads) QueueAutoPublish(ctx context.Context, id int64, adminID *int64, enqueue func(ctx context.Context, tx pgx.Tx) error) error {
+	if err := enqueue(ctx, nil); err != nil {
+		return err
+	}
+	f.queued, f.queuedBy = append(f.queued, id), adminID
+	return nil
 }
 
 func (f *fakeUploads) TransitionUpload(_ context.Context, _ int64, from []string, to, errMsg string) error {
@@ -54,15 +76,24 @@ func (f *fakeUploads) TransitionUpload(_ context.Context, _ int64, from []string
 }
 
 func (f *fakeUploads) Upload(_ context.Context, id int64) (store.Upload, error) {
-	return store.Upload{ID: id, FilePath: testFile, Status: store.UploadExtracting}, nil
+	admin := int64(3)
+	return store.Upload{ID: id, FilePath: testFile, Status: store.UploadExtracting, UploadedBy: &admin}, nil
 }
 
 func (f *fakeUploads) LoadRules(context.Context) (schedule.Rules, error) {
 	return schedule.DefaultRules(), nil
 }
 
+func (f *fakeUploads) Settings(context.Context) (store.Settings, error) {
+	return f.settings, nil
+}
+
 func (f *fakeUploads) Zones(context.Context) ([]store.Zone, error) {
-	return []store.Zone{{ID: 1, Name: "Zona 2", Active: true}}, nil
+	zones := []store.Zone{{ID: 1, Name: "Zona 2", Active: true}}
+	if f.inactiveZone {
+		zones = append(zones, store.Zone{ID: 2, Name: "Zona Vieja"})
+	}
+	return zones, nil
 }
 
 func (f *fakeUploads) Employees(context.Context, store.EmployeeFilter) ([]store.Employee, error) {

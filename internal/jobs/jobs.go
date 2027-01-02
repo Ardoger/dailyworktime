@@ -85,8 +85,11 @@ func New(pool *pgxpool.Pool, cfg Config) (*Client, error) {
 		cfg.Extractor = extract.GridExtractor{}
 	}
 	workers := river.NewWorkers()
+	// The extract worker enqueues publications through the client built below.
+	client := &Client{}
 	river.AddWorker(workers, &extractWorker{
 		store: cfg.Store, originals: cfg.Originals, extractor: cfg.Extractor, reader: cfg.Reader, logger: cfg.Logger,
+		enqueuePublish: client.EnqueuePublish,
 	})
 
 	if cfg.Now == nil {
@@ -124,7 +127,8 @@ func New(pool *pgxpool.Pool, cfg Config) (*Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("river client: %w", err)
 	}
-	return &Client{river: rc}, nil
+	client.river = rc
+	return client, nil
 }
 
 // EnqueuePublish adds the publish job of an upload inside tx; adminID is who

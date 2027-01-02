@@ -58,8 +58,11 @@ func Names(employees []store.Employee) map[int64]string {
 
 // Redraft computes again the draft and the conflicts of ex with the rules,
 // after the admin corrected a cell, a row or the week. Everything else the
-// extraction holds stays as it was.
-func Redraft(ex *store.Extraction, names map[int64]string, rules schedule.Rules) {
+// extraction holds stays as it was. Only the zones and employees of cat (and
+// its IncludeInactiveZones) are used: the rows of ignored zones stay out of
+// the conflicts.
+func Redraft(ex *store.Extraction, cat Catalog, rules schedule.Rules) {
+	names := Names(cat.Employees)
 	rows := make([]review.Row, len(ex.Rows))
 	for i, r := range ex.Rows {
 		row := review.Row{
@@ -79,6 +82,6 @@ func Redraft(ex *store.Extraction, names map[int64]string, rules schedule.Rules)
 		}
 		rows[i] = row
 	}
-	conflicts := review.Redraft(rows, rules)
+	conflicts := review.Redraft(rows, rules, cat.Ignores)
 	*ex = ToExtraction(review.Result{Warnings: ex.Warnings, Rows: rows, Conflicts: conflicts})
 }
