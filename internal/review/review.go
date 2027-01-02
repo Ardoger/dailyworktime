@@ -42,6 +42,18 @@ const LowConfidence = 0.5
 // the auto-publish check looks for it.
 const NameDoubtWarning = "Nombre dudoso"
 
+// LegendDoubtWarning starts the upload warning of a legend label read with low
+// confidence. It is informative: the auto-publish check lets it through, as
+// the legend does not change any schedule.
+const LegendDoubtWarning = "Leyenda dudosa"
+
+// Row warnings of a row that one of the two readers did not see; the
+// auto-publish check looks for them.
+const (
+	MissingInGridWarning = "Esta fila no aparece en la cuadrícula"
+	MissingInTextWarning = "Esta fila no aparece en el texto leído"
+)
+
 // Warnings of the whole upload.
 const (
 	msgNoGrid = "No se detectó la cuadrícula de la imagen: los colores (mutadores) no se leyeron; márcalos en la revisión."
@@ -221,7 +233,7 @@ func checkConfidence(read *vision.Result, warn func(string, ...any)) {
 	}
 	for _, l := range read.Legend {
 		if l.Confidence != nil && *l.Confidence < vision.LowConfidence {
-			warn("Leyenda dudosa (lectura con confianza %.2f): «%s».", *l.Confidence, cleanText(l.Label))
+			warn(LegendDoubtWarning+" (lectura con confianza %.2f): «%s».", *l.Confidence, cleanText(l.Label))
 		}
 	}
 }
@@ -316,10 +328,10 @@ func mergeRow(index int, p pair, hasGrid, hasRead bool) Row {
 		row.warn("La cuadrícula ve una fila de %s y el texto leído una de %s.", kindLabel(gridKind(p.g.Kind)), kindLabel(p.r.Kind))
 	}
 	if hasGrid && p.g == nil {
-		row.warn("Esta fila no aparece en la cuadrícula: sus colores no se leyeron.")
+		row.warn(MissingInGridWarning + ": sus colores no se leyeron.")
 	}
 	if hasRead && p.r == nil {
-		row.warn("Esta fila no aparece en el texto leído: captura su nombre y sus celdas.")
+		row.warn(MissingInTextWarning + ": captura su nombre y sus celdas.")
 	}
 	if row.Kind != KindEmployee {
 		return row

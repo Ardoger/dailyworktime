@@ -245,8 +245,8 @@
         Publicar automáticamente si no hay pendientes
       </label>
       <p class="form-hint">
-        Al terminar de leer la imagen se publica sola si no hay pendientes en rojo ni celdas de baja confianza. Si hay algo que revisar,
-        queda en revisión como siempre.
+        Al terminar de leer la imagen se publica sola solo si se leyó completa, sin pendientes en rojo ni celdas de baja confianza. Si
+        hay algo que revisar o algo no se pudo leer, queda en revisión como siempre.
       </p>
     </div>
     <ng-container *ngTemplateOutlet="feedback; context: { st: states().publishing }" />

@@ -139,7 +139,7 @@ describe('RulesPage', () => {
     const box = el.querySelector<HTMLInputElement>('#auto-publish')!;
     expect(box.checked).toBeTrue();
     expect(el.textContent).toContain('Publicar automáticamente si no hay pendientes');
-    expect(el.textContent).toContain('Al terminar de leer la imagen se publica sola si no hay pendientes en rojo ni celdas de baja confianza.');
+    expect(el.textContent).toContain('Al terminar de leer la imagen se publica sola solo si se leyó completa, sin pendientes en rojo ni celdas de baja confianza.');
     box.checked = false;
     box.dispatchEvent(new Event('change'));
     button('Guardar publicación').click();

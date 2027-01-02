@@ -231,10 +231,12 @@ go run ./cmd/dailyworktime admin set-telegram ana@example.org 123456789
   se publican también las filas de zonas inactivas. En `false` esas filas se ignoran (no se asignan, no se publican y no
   cuentan para los conflictos); en `true` hay que asignar a todas las personas de la imagen.
 - Publicación automática: el ajuste `auto_publish` (mismo endpoint, opcional en el `PUT`, `true` por defecto aunque la clave
-  no exista) hace que, al terminar la extracción, la semana se publique sola si `workflow.Build` no devuelve pendientes,
-  ninguna celda a publicar tiene confianza menor que 0.5 (el umbral «Baja confianza» de la web) ni error de lectura, y ninguna
-  fila a publicar tiene nombre dudoso o alta propuesta. Los conflictos de comida y descansos no la impiden y las filas de
-  zonas inactivas ignoradas no cuentan. Si no es elegible queda en `review`. Se encola con el admin que subió la imagen,
+  no exista) hace que, al terminar la extracción, la semana se publique sola solo si la imagen se leyó completa: `workflow.Build` no devuelve pendientes, la subida
+  no tiene avisos (cuadrícula no detectada, columnas o filas que no cuadran, texto no leído, lector no disponible…; solo la
+  «Leyenda dudosa» es informativa), y ninguna celda a publicar tiene aviso, error de lectura, confianza sin medir o menor que
+  0.5 (el umbral «Baja confianza» de la web). Tampoco puede haber filas a publicar con nombre dudoso, alta propuesta o que
+  falten en la cuadrícula o en el texto. Los conflictos de comida y descansos no la impiden y las filas de zonas inactivas
+  ignoradas no cuentan. Si no es elegible queda en `review`. Se encola con el admin que subió la imagen,
   se audita como `upload.auto_publish` y la subida expone `auto_published` (migración 00013) hasta que un admin la publique
   de nuevo.
 - `GET /api/admin/uploads` lista las 20 últimas y `GET /api/admin/uploads/{id}` da estado, semana y error.

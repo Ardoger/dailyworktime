@@ -15,10 +15,31 @@ import (
 // and returns what the worker queued.
 func autoPublishRun(t *testing.T, auto bool, res *vision.Result) (*fakeUploads, [][2]int64) {
 	t.Helper()
+	return autoPublishRunOn(t, auto, fakeExtractor{grid: cleanGrid(extract.RowZone, extract.RowEmployee)}, res)
+}
+
+// cleanGrid is a grid that read every cell with full confidence: a header and
+// one row per kind given. Employee cells have text, as oneEmployee reads "D";
+// the row of an inactive zone's person (no text) is the only other case.
+func cleanGrid(kinds ...extract.RowKind) *extract.Grid {
+	g := &extract.Grid{Columns: make([]int, extract.Days+2), Rows: []extract.Row{{Kind: extract.RowHeader}}}
+	for i, k := range kinds {
+		r := extract.Row{Kind: k}
+		for d := range r.Days {
+			r.Days[d].Confidence = 1
+			r.Days[d].HasText = k == extract.RowEmployee && i < 2
+		}
+		g.Rows = append(g.Rows, r)
+	}
+	return g
+}
+
+func autoPublishRunOn(t *testing.T, auto bool, ext fakeExtractor, res *vision.Result) (*fakeUploads, [][2]int64) {
+	t.Helper()
 	f := &fakeUploads{settings: store.Settings{AutoPublish: auto}}
 	var jobs [][2]int64
 	w := &extractWorker{
-		store: f, originals: fakeFiles{testFile: tinyPNG(t)}, extractor: fakeExtractor{err: extract.ErrNoTable},
+		store: f, originals: fakeFiles{testFile: tinyPNG(t)}, extractor: ext,
 		reader: fakeReader{res: res}, logger: quietLogger,
 		enqueuePublish: func(_ context.Context, _ pgx.Tx, uploadID, adminID int64) error {
 			jobs = append(jobs, [2]int64{uploadID, adminID})
@@ -73,6 +94,13 @@ func TestExtractAutoPublish(t *testing.T) {
 		})
 	}
 
+	t.Run("no grid stays in review and queues nothing", func(t *testing.T) {
+		f, jobs := autoPublishRunOn(t, true, fakeExtractor{err: extract.ErrNoTable}, oneEmployee(t, nil))
+		if len(jobs) != 0 || len(f.queued) != 0 {
+			t.Errorf("queued jobs = %v (store %v), want none without a grid", jobs, f.queued)
+		}
+	})
+
 	t.Run("rows of an inactive zone do not stop it", func(t *testing.T) {
 		res := oneEmployee(t, nil)
 		res.Rows = append(res.Rows,
@@ -81,8 +109,9 @@ func TestExtractAutoPublish(t *testing.T) {
 		f := &fakeUploads{settings: store.Settings{AutoPublish: true}, inactiveZone: true}
 		var n int
 		w := &extractWorker{
-			store: f, originals: fakeFiles{testFile: tinyPNG(t)}, extractor: fakeExtractor{err: extract.ErrNoTable},
-			reader: fakeReader{res: res}, logger: quietLogger,
+			store: f, originals: fakeFiles{testFile: tinyPNG(t)},
+			extractor: fakeExtractor{grid: cleanGrid(extract.RowZone, extract.RowEmployee, extract.RowZone, extract.RowEmployee)},
+			reader:    fakeReader{res: res}, logger: quietLogger,
 			enqueuePublish: func(context.Context, pgx.Tx, int64, int64) error { n++; return nil },
 		}
 		if err := w.Work(context.Background(), extractJob(1)); err != nil {
