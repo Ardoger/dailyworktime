@@ -2,6 +2,7 @@ import { Component, output } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Router, provideRouter } from '@angular/router';
+import { of } from 'rxjs';
 
 import { ApiError } from '../../core/api/api-error';
 import { SkuEntry, SkusService } from '../../core/skus/skus.service';
@@ -36,7 +37,8 @@ describe('SkuPage', () => {
   });
 
   beforeEach(() => {
-    service = jasmine.createSpyObj<SkusService>('SkusService', ['lookup', 'history']);
+    service = jasmine.createSpyObj<SkusService>('SkusService', ['lookup', 'history', 'list']);
+    service.list.and.returnValue(of({ items: [], next: null }));
     TestBed.configureTestingModule({ providers: [provideRouter([]), { provide: SkusService, useValue: service }] });
     TestBed.overrideComponent(SkuPage, { remove: { imports: [BarcodeScannerComponent] }, add: { imports: [ScannerStub] } });
     navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
@@ -70,6 +72,33 @@ describe('SkuPage', () => {
     el.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
     await settle();
   }
+
+  it('lists the products only while nothing is searched, without loading them again', async () => {
+    service.list.and.returnValue(of({ items: [entry({ sku: '111' })], next: null }));
+    service.lookup.and.resolveTo({ latest: entry(), history_count: 1 });
+    const listed = () => byId('list')!.checkVisibility();
+    await open(undefined);
+    expect(listed()).toBeTrue();
+    expect(text(byId('list')!.querySelector('h3'))).toBe('SKU 111');
+
+    await open('517262');
+    expect(listed()).toBeFalse();
+    expect(byId('result')).not.toBeNull();
+
+    await open(undefined);
+    expect(listed()).toBeTrue();
+    expect(byId('result')).toBeNull();
+    expect(service.list).toHaveBeenCalledTimes(1);
+  });
+
+  it('goes back to the list when the search is emptied', async () => {
+    service.lookup.and.resolveTo({ latest: entry(), history_count: 1 });
+    await open('517262');
+    expect(service.list).not.toHaveBeenCalled();
+    await type('');
+    await submit();
+    expect(navigate).toHaveBeenCalledOnceWith(['/sku']);
+  });
 
   const scanner = (): ScannerStub | undefined => fixture.debugElement.query(By.directive(ScannerStub))?.componentInstance;
 

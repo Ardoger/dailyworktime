@@ -26,6 +26,18 @@ describe('SkusService', () => {
     expect((await items).map((e) => e.id)).toEqual([3, 1]);
   });
 
+  it('lists the products 3 by 3 from a cursor and cancels when nobody waits', () => {
+    const pages: (string | null)[] = [];
+    service.list().subscribe((p) => pages.push(p.next));
+    http.expectOne('/api/skus/list?limit=3').flush({ items: [{ id: 3 }], next: 'a+b' });
+    expect(pages).toEqual(['a+b']);
+
+    const waiting = service.list('a+b').subscribe();
+    const req = http.expectOne('/api/skus/list?limit=3&before=a%2Bb');
+    waiting.unsubscribe();
+    expect(req.cancelled).toBeTrue();
+  });
+
   it('sends only the SKU, the price and the photo: the author is the session', async () => {
     const done = service.create('517262', '1299.50', new File(['x'], 'foto.jpg', { type: 'image/jpeg' }));
     const req = http.expectOne('/api/skus');

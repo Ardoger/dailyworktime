@@ -1,0 +1,90 @@
+// The columns depend on the width left by the sidebar, not on the one of the screen.
+:host {
+  display: block;
+  max-width: 64rem;
+  margin: 0 auto;
+  container-type: inline-size;
+}
+
+:host([hidden]) {
+  display: none;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  .card {
+    margin: 0;
+    padding: 1rem;
+  }
+}
+
+@container (min-width: 42rem) {
+  .grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+// A fixed height keeps the page still while the photos load.
+app-sku-photo {
+  height: 12rem;
+  margin-bottom: 0.75rem;
+}
+
+h3 {
+  margin-bottom: 0.5rem;
+  overflow-wrap: anywhere;
+
+  // The whole card opens the product.
+  a::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: var(--radius-card);
+  }
+
+  a:focus-visible {
+    outline: none;
+
+    &::after {
+      outline: 2px solid var(--color-primary);
+      outline-offset: 2px;
+    }
+  }
+}
+
+.alert {
+  margin: 1rem 0 0;
+
+  p {
+    margin: 0 0 0.5rem;
+  }
+}
+
+.btn {
+  min-height: 2.75rem;
+}
+
+.status {
+  min-height: 1.5em;
+  margin: 1rem 0 0.5rem;
+  text-align: center;
+}
+
+.more {
+  width: 100%;
+
+  &[aria-disabled='true'] {
+    opacity: 0.55;
+    cursor: progress;
+  }
+}
+
+.end {
+  height: 1px;
+}

@@ -1,24 +1,22 @@
-import { DecimalPipe, NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 
 import { errorMessage, toApiError } from '../../core/api/api-error';
 import { SkuEntry, SkusService, coppelUrl, isSku, keepDigits } from '../../core/skus/skus.service';
 import { BarcodeScannerComponent } from '../../shared/barcode-scanner/barcode-scanner.component';
+import { SkuDetailsComponent } from '../../shared/sku-entry/sku-details.component';
+import { SkuPhotoComponent } from '../../shared/sku-entry/sku-photo.component';
+import { SkuListComponent } from './sku-list.component';
 
 const MSG_INVALID = 'Escribe un SKU de 1 a 32 dígitos, solo números.';
 
-/** What each age says: the chips never rely on the color alone. */
-const AGE_TEXT: Readonly<Record<SkuEntry['age_status'], { price: string; date: string }>> = {
-  today: { price: 'Precio de hoy', date: 'Hoy' },
-  yesterday: { price: 'Precio de ayer', date: 'Ayer' },
-  older: { price: 'Precio anterior', date: 'Antes de ayer' },
-};
-
-/** /sku: looks a product up by its SKU (?q=) and shows its latest capture, the previous ones and the way to add one. */
+/**
+ * /sku: looks a product up by its SKU (?q=) and shows its latest capture, the previous ones and the way to add one.
+ * Without a search it lists every product.
+ */
 @Component({
   selector: 'app-sku-page',
-  imports: [RouterLink, DecimalPipe, NgTemplateOutlet, BarcodeScannerComponent],
+  imports: [RouterLink, BarcodeScannerComponent, SkuDetailsComponent, SkuListComponent, SkuPhotoComponent],
   templateUrl: './sku.page.html',
   styleUrl: './sku.page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -42,7 +40,6 @@ export class SkuPage {
   protected readonly previous = signal<SkuEntry[] | null>(null);
   protected readonly loadingHistory = signal(false);
   protected readonly historyError = signal('');
-  private readonly brokenPhotos = signal<ReadonlySet<number>>(new Set());
 
   protected readonly coppel = computed(() => coppelUrl(this.latest()?.sku ?? ''));
   /** True when the server holds more captures than it sent. */
@@ -68,6 +65,11 @@ export class SkuPage {
   protected search(e: Event, field: HTMLInputElement): void {
     e.preventDefault();
     const sku = this.term();
+    if (sku === '' && this.q()) {
+      // Searching nothing goes back to the list.
+      void this.router.navigate(['/sku']);
+      return;
+    }
     if (!isSku(sku)) {
       this.error.set(MSG_INVALID);
       return;
@@ -92,24 +94,6 @@ export class SkuPage {
     }
   }
 
-  protected age(e: SkuEntry): { price: string; date: string } {
-    return AGE_TEXT[e.age_status] ?? AGE_TEXT.older;
-  }
-
-  /** "dd/mm/yyyy hh:mm" of the timestamp as the server wrote it (already in the business time zone). */
-  protected when(e: SkuEntry): string {
-    const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(e.created_at);
-    return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}` : '';
-  }
-
-  protected photoBroken(e: SkuEntry): boolean {
-    return this.brokenPhotos().has(e.id);
-  }
-
-  protected onPhotoError(e: SkuEntry): void {
-    this.brokenPhotos.update((ids) => new Set(ids).add(e.id));
-  }
-
   private async load(sku: string): Promise<void> {
     const seq = ++this.loadSeq;
     this.error.set('');
@@ -119,7 +103,6 @@ export class SkuPage {
     this.previous.set(null);
     this.historyError.set('');
     this.loadingHistory.set(false);
-    this.brokenPhotos.set(new Set());
     this.loading.set(false);
     if (sku === '') {
       return;

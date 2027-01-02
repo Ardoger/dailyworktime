@@ -61,7 +61,8 @@ Todo cuelga de `/api`. Sesión por cookie; las peticiones que mutan llevan `X-XS
   `/admin/config/statuses`, `/admin/zones` y `/admin/employees`. `DELETE /api/admin/zones/{id}` y
   `DELETE /api/admin/employees/{id}` eliminan solo registros sin historial publicado; si tienen referencias responden 409.
 - Colaborador: `GET /me/schedule?week=current|next` y `GET /me/schedule.png` (este último solo con el render activo).
-- SKU (colaborador o admin): `GET /skus?q={sku}`, `GET /skus/{sku}/history`, `GET /skus/{id}/photo` y `POST /skus`.
+- SKU (colaborador o admin): `GET /skus?q={sku}`, `GET /skus/list?limit=3&before={cursor}`, `GET /skus/{sku}/history`,
+  `GET /skus/{id}/photo` y `POST /skus`.
 - Sin sesión `401`; con otro rol `403`.
 
 ## PWA
@@ -272,9 +273,10 @@ SKU 517262 1299
 ## SKU: precios y fotos de productos
 
 Cada captura (SKU, precio, foto, fecha y quién la guardó) es una fila nueva de `sku_entries` (migración 00014): nada se
-sobrescribe. Las cuatro rutas piden sesión de colaborador activo o de admin.
+sobrescribe. Las cinco rutas piden sesión de colaborador activo o de admin.
 
-En la web, `/sku` (con `?q={sku}`) busca por número y muestra la captura más reciente: el precio y la fecha van en azul si
+En la web, `/sku` sin búsqueda lista los productos con foto, del capturado más recientemente al más antiguo, y carga de 3 en 3
+al desplazarse (o con el botón «Cargar más»). Con `?q={sku}` busca por número y muestra la captura más reciente: el precio y la fecha van en azul si
 son de hoy, en amarillo si son de ayer y en rojo, con el aviso «Quizá cambió el precio», si son más viejos. Desde ahí se
 ven los datos anteriores, la página del producto en Coppel y el alta (`/sku/agregar/:sku`) de un SKU nuevo o de otro precio.
 
@@ -282,6 +284,10 @@ ven los datos anteriores, la página del producto en Coppel y el alta (`/sku/agr
   `404` si no hay ninguna. `GET /api/skus/{sku}/history` responde `{"items"}` con las 50 más recientes. Cada captura lleva
   `id`, `sku`, `price` (texto con 2 decimales), `saved_by`, `created_at`, `photo_url` y `age_status` (`today`, `yesterday`
   u `older`, por día natural); la fecha y la antigüedad usan la zona horaria de las reglas.
+- `GET /api/skus/list?limit=3&before={cursor}` responde `{"items", "next"}`: una captura por SKU, la más reciente, de la más
+  nueva a la más antigua (índice de la migración 00015). `limit` va de 1 a 30 (3 por defecto) y `before` es el `next` de la
+  página anterior, un cursor opaco; `next` es `null` en la última. Un parámetro inválido responde `400`. Las capturas que
+  llegan entre dos páginas no repiten ni saltan otros SKU: el que se vuelve a capturar pasa al principio de la lista.
 - `GET /api/skus/{id}/photo` entrega la foto optimizada (JPEG); `{id}` es el de la captura, no el SKU.
 - `POST /api/skus` (multipart con `sku`, `price` y `photo`, una vez cada uno; cualquier otro campo responde `400`) guarda
   una captura y responde `201` con ella. SKU: de 1 a 32 dígitos. Precio: de 0 a 9999999999.99, con punto y máximo 2

@@ -1,0 +1,27 @@
+:host {
+  display: block;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0 0 0.5rem;
+}
+
+.chip {
+  padding: 0.3rem 0.9rem;
+  border-radius: var(--radius-pill);
+}
+
+@each $age in (today, yesterday, older) {
+  .age-#{$age} {
+    background: var(--color-age-#{$age});
+    color: var(--color-age-#{$age}-contrast);
+  }
+}
+
+.saved-by {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
