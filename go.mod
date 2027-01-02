@@ -7,7 +7,7 @@ require (
 	github.com/chromedp/cdproto v0.161.7
 	github.com/chromedp/chromedp v0.24.8
 	github.com/go-chi/chi/v5 v5.5.0
-	github.com/go-telegram/bot v1.32.0
+	github.com/go-telegram/bot v1.33.0
 	github.com/jackc/pgx/v5 v5.14.1
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/riverqueue/river v0.51.3
