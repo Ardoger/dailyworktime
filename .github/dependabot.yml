@@ -4,10 +4,25 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    groups:
+      # Keep the chromedp modules and the river modules in one PR each so
+      # their versions move together.
+      chromedp:
+        patterns:
+          - "github.com/chromedp/*"
+      riverqueue:
+        patterns:
+          - "github.com/riverqueue/*"
   - package-ecosystem: npm
     directory: /web
     schedule:
       interval: weekly
+    groups:
+      # Angular packages require the exact same version among themselves, so
+      # they must be bumped together in a single PR.
+      angular:
+        patterns:
+          - "@angular/*"
     ignore:
       # jasmine-core 7 (and its matching @types/jasmine 7) breaks the Karma setup:
       # zone.js's jasmine patch fails with "Cannot assign to read only property
