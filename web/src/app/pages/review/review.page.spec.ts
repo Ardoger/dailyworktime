@@ -155,6 +155,25 @@ describe('ReviewPage', () => {
     expect(el.querySelector('tr.proposal')).toBeNull();
   });
 
+  it('highlights a new zone row but not a known one, with the highlight background visible', async () => {
+    const d = detail({ conflicts: [] });
+    d.rows.unshift({ ...d.rows[0], row: 2, raw_name: 'Zona nueva', zone_name: 'Zona nueva', zone_id: null, proposal: 'new_zone' });
+    uploads.get.and.resolveTo(d);
+    await (fixture.componentInstance as unknown as { load(): Promise<void> }).load();
+    await settle();
+
+    const zones = Array.from(el.querySelectorAll('tr.zone-row'));
+    const fresh = zones.find((r) => r.textContent?.includes('Zona nueva'))!;
+    const known = zones.find((r) => !r.textContent?.includes('Zona nueva'))!;
+    expect(fresh.classList).toContain('proposal');
+    expect(known.classList).not.toContain('proposal');
+
+    const bg = (node: Element | null) => getComputedStyle(node!).backgroundColor;
+    const employeeCell = el.querySelector('tr.proposal:not(.zone-row) > td:not(.low):not(.edited)');
+    expect(bg(fresh.querySelector('th'))).toBe(bg(employeeCell));
+    expect(bg(fresh.querySelector('th'))).not.toBe(bg(known.querySelector('th')));
+  });
+
   it('shows the rows of active zones as usual', () => {
     expect(el.querySelector('tr.ignored')).toBeNull();
     expect(el.textContent).not.toContain('No se publica (zona inactiva)');

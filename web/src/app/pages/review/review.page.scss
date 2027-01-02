@@ -60,6 +60,10 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
+}
+
+// Proposal zone rows take their background from the highlight rule in the table block above.
+.zone-row:not(.proposal) th {
   background: var(--color-surface-alt);
 }
 
