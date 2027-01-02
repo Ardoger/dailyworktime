@@ -1,8 +1,9 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, input, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 
 import { errorMessage } from '../../core/api/api-error';
 import { CatalogService } from '../../core/catalog/catalog.service';
+import { PublishNoticeService } from '../../core/uploads/publish-notice.service';
 import {
   CellEdit,
   LOW_CONFIDENCE,
@@ -36,6 +37,8 @@ const cellKey = (row: number, day: number): string => `${row}:${day}`;
 })
 export class ReviewPage implements OnInit {
   private readonly uploads = inject(UploadsService);
+  private readonly router = inject(Router);
+  private readonly publishNotice = inject(PublishNoticeService);
   protected readonly catalog = inject(CatalogService);
 
   /** Route parameter :id (component input binding). */
@@ -49,6 +52,8 @@ export class ReviewPage implements OnInit {
   protected readonly publishProblemList = signal<string[]>([]);
   protected readonly notice = signal('');
   protected readonly confirming = signal(false);
+  /** Text of the blocking loading state while a publish is in flight; empty when idle. */
+  protected readonly publishing = signal('');
   protected readonly drafts = signal<Record<string, CellDraft>>({});
   protected readonly weekDraft = signal('');
 
@@ -58,6 +63,7 @@ export class ReviewPage implements OnInit {
     const s = this.detail()?.status;
     return s === 'review' || s === 'published';
   });
+  protected readonly frozen = computed(() => !this.editable() || this.publishing() !== '');
   protected readonly activeMutators = computed(() => this.catalog.mutators().filter((m) => m.active));
   protected readonly activeZones = computed(() => this.catalog.zones().filter((z) => z.active));
   protected readonly canPublish = computed(() => {
@@ -214,32 +220,54 @@ export class ReviewPage implements OnInit {
   }
 
   protected async publish(): Promise<void> {
+    const d = this.detail();
+    if (!d || this.busy()) {
+      return;
+    }
+    const weekLabel = `${d.week_start} al ${d.week_end}`;
     this.confirming.set(false);
     this.busy.set(true);
     this.error.set('');
     this.notice.set('');
     this.publishProblemList.set([]);
+    this.publishing.set(`Publicando la semana del ${weekLabel}…`);
     try {
-      const firstTime = this.detail()?.status === 'review';
+      const firstTime = d.status === 'review';
       await this.uploads.publish(this.uploadId);
-      this.notice.set('Publicación en curso. Los colaboradores con cambios recibirán su aviso al terminar.');
-      if (firstTime) {
-        await this.waitPublished();
+      if (!firstTime) {
+        await this.leave('Publicación en curso. Solo recibirán aviso quienes tuvieron cambios.');
+        return;
+      }
+      const outcome = await this.waitPublished();
+      if (outcome === 'published') {
+        await this.leave(`Semana del ${weekLabel} publicada. Los colaboradores con cambios recibirán su aviso.`);
+      } else if (outcome === 'timeout') {
+        await this.leave('La publicación sigue en curso; su estado se actualiza en la lista.');
       }
     } catch (err) {
       this.error.set(errorMessage(err));
       this.publishProblemList.set(publishProblems(err));
     } finally {
+      this.publishing.set('');
       this.busy.set(false);
     }
   }
 
-  /** Polls the upload until the publish job leaves 'review' (published or failed), or the checks run out. */
-  private async waitPublished(): Promise<void> {
+  /** Hands the message to the upload list and goes there, unless the page is already gone. */
+  private async leave(message: string): Promise<void> {
+    if (this.destroyed) {
+      return;
+    }
+    this.publishNotice.set(message);
+    await this.router.navigateByUrl('/admin/subir');
+  }
+
+  /** Polls the upload until the publish job leaves 'review'; a 'failed' outcome shows its error here. */
+  private async waitPublished(): Promise<'published' | 'failed' | 'timeout' | 'destroyed'> {
     for (let i = 0; i < this.pollMax && !this.destroyed; i++) {
       await new Promise<void>((resolve) => setTimeout(resolve, this.pollMs));
       if (this.destroyed) {
-        return;
+        break;
       }
       let d: UploadDetail;
       try {
@@ -252,16 +280,12 @@ export class ReviewPage implements OnInit {
       }
       this.setDetail(d);
       if (d.status === 'published') {
-        this.notice.set('Semana publicada. Los colaboradores con cambios recibirán su aviso.');
-      } else {
-        this.notice.set('');
-        this.error.set(d.error ? `La publicación falló: ${d.error}` : 'La publicación falló.');
+        return 'published';
       }
-      return;
+      this.error.set(d.error ? `La publicación falló: ${d.error}` : 'La publicación falló.');
+      return 'failed';
     }
-    if (!this.destroyed) {
-      this.notice.set('La publicación sigue en curso. Actualiza la página en un momento para ver su estado.');
-    }
+    return this.destroyed ? 'destroyed' : 'timeout';
   }
 
   /** Runs a correction with the busy flag and the server error; true when it was saved. */

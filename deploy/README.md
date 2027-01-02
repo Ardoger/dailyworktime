@@ -13,20 +13,30 @@ de `app`. Postgres, River UI y las métricas nunca se publican: Postgres solo vi
    que Oracle recupere instancias con poco uso).
 2. Crea una instancia **VM.Standard.A1.Flex** (Ampere, ARM64) con 2 OCPU y 12 GB como punto de partida, imagen Ubuntu LTS
    y tu llave pública SSH (no uses contraseña).
+   Si sale *Out of capacity*, reintenta más tarde (la capacidad se libera a ratos) o baja a 1 OCPU y 6 GB; se amplía
+   después con *Edit shape*. Con la cuenta en *Pay As You Go* el error es mucho menos frecuente.
 3. Reserva una **IP pública** (*Networking → Reserved public IPs*) y asígnala a la instancia, para que no cambie.
 4. En la *Security List* (o *Network Security Group*) de la subred deja entrada **solo para TCP 22, 80 y 443** (y UDP 443
-   si quieres HTTP/3). Nada más.
+   si quieres HTTP/3). Nada más. La lista por defecto que crea Oracle solo abre el 22: agrega 80 y 443.
+
+En una cuenta que no está en *Pay As You Go*, Oracle **apaga** (no borra) las instancias Always Free que pasan 7 días
+casi ociosas (CPU, red y memoria por debajo del 20 % en el percentil 95). Esta aplicación casi siempre está en reposo,
+así que sin *Pay As You Go* cuenta con que eso puede pasar y vuelve a encenderla desde la consola.
 
 ## 2. Endurecer el servidor
 
 Conéctate como el usuario por defecto (`ubuntu`) y crea uno propio sin root:
 
 ```sh
-sudo adduser --disabled-password deploy
+sudo adduser --disabled-password --gecos "" deploy
 sudo usermod -aG sudo deploy      # quita este grupo si no necesitas sudo a diario
+# deploy has no password (key-only login), so sudo must not ask for one.
+echo 'deploy ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/90-deploy
 sudo install -d -m 700 -o deploy -g deploy /home/deploy/.ssh
-sudo cp ~/.ssh/authorized_keys /home/deploy/.ssh/ && sudo chown deploy:deploy /home/deploy/.ssh/authorized_keys
+sudo install -m 600 -o deploy -g deploy ~/.ssh/authorized_keys /home/deploy/.ssh/authorized_keys
 ```
+
+Prueba `ssh deploy@IP` y `sudo whoami` en otra terminal antes de seguir.
 
 **SSH solo con llave y sin login de root** (`/etc/ssh/sshd_config.d/10-hardening.conf`; prueba el acceso de `deploy` en
 otra terminal antes de cerrar la sesión actual):
@@ -43,7 +53,21 @@ AllowUsers deploy
 sudo sshd -t && sudo systemctl reload ssh
 ```
 
-**Firewall `ufw`** con solo 22/80/443 (igual que la lista de seguridad de Oracle):
+**Firewall del sistema** con solo 22/80/443. Las imágenes de Ubuntu de Oracle ya traen reglas de `iptables`
+(`netfilter-persistent`, `/etc/iptables/rules.v4`) que solo dejan pasar SSH y que además protegen el servicio de metadatos
+(cadena `InstanceServices`). **No uses `ufw` ahí**: choca con esas reglas. Agrega 80 y 443 antes del `REJECT` y guarda,
+**antes de instalar Docker** (así no se guardan sus reglas):
+
+```sh
+N=$(sudo iptables -L INPUT -n --line-numbers | awk '$2=="REJECT"{print $1; exit}')
+sudo iptables -I INPUT "$N" -p tcp -m state --state NEW --dport 443 -j ACCEPT
+sudo iptables -I INPUT "$N" -p udp --dport 443 -j ACCEPT
+sudo iptables -I INPUT "$N" -p tcp -m state --state NEW --dport 80 -j ACCEPT
+sudo netfilter-persistent save
+sudo iptables -L INPUT -n --line-numbers      # las tres reglas ACCEPT quedan antes del REJECT
+```
+
+En otro proveedor (Ubuntu sin esas reglas), usa `ufw`:
 
 ```sh
 sudo ufw default deny incoming && sudo ufw default allow outgoing
@@ -51,10 +75,11 @@ sudo ufw allow 22/tcp && sudo ufw allow 80/tcp && sudo ufw allow 443/tcp && sudo
 sudo ufw enable && sudo ufw status verbose
 ```
 
-Ojo: Docker publica sus puertos saltándose `ufw`. Por eso el Compose solo publica 80 y 443 (en `caddy`); no agregues
-`ports:` a otros servicios.
+Ojo: Docker publica sus puertos saltándose el firewall del sistema (`iptables` `INPUT` o `ufw`). Por eso el Compose solo
+publica 80 y 443 (en `caddy`); no agregues `ports:` a otros servicios.
 
-**fail2ban** y **actualizaciones automáticas de seguridad**:
+**fail2ban** y **actualizaciones automáticas de seguridad** (`unattended-upgrades` ya viene activo en la imagen de Ubuntu de
+Oracle):
 
 ```sh
 sudo apt update && sudo apt install -y fail2ban unattended-upgrades age
@@ -67,7 +92,11 @@ sudo dpkg-reconfigure -plow unattended-upgrades
 
 ## 3. DuckDNS
 
-1. En <https://www.duckdns.org> crea un sub-dominio (p. ej. `miempresa-horarios`) y apúntalo a la IP reservada.
+1. En <https://www.duckdns.org> crea un sub-dominio (p. ej. `miempresa`) y apúntalo a la IP reservada: DuckDNS pone por
+   defecto la IP del navegador, cámbiala por la de la VM y pulsa *update ip*. Deja IPv6 vacío si la VM no tiene.
+   Cualquier nombre bajo él (`horarios.miempresa.duckdns.org`) resuelve a la misma IP sin gastar otro de los 5
+   sub-dominios gratuitos: úsalo para dar a la aplicación su propio origen si en el mismo servidor vive otro sitio.
+   Como la IP es reservada, con fijarla una vez en la web basta; el token y el script de abajo son opcionales.
 2. Guarda el token en un archivo con permisos 600, fuera del repositorio (nunca en argumentos de línea de comandos):
 
    ```sh
@@ -94,17 +123,38 @@ VERSION=$(git describe --tags --always)
 docker build -t dailyworktime:"$VERSION" --build-arg VERSION="$VERSION" .   # en la VM arm64 compila nativo
 ```
 
-Configura (el archivo `.env` nunca se commitea):
+Configura en la VM (el archivo `.env` nunca se commitea ni se copia desde otra máquina: los secretos se generan aquí y no
+salen del servidor; un `.env` editado en Windows trae saltos `CRLF` y Compose toma el `\r` como parte de la contraseña).
+Esto genera los secretos y los escribe en su sitio, incluidas las mismas contraseñas dentro de `DATABASE_URL` (usuario
+`dwt_app`) y `MIGRATE_DATABASE_URL` (usuario `dwt_migrate`); cambia `D` por tu host:
 
 ```sh
 cp deploy/.env.example deploy/.env && chmod 600 deploy/.env
-for n in POSTGRES_PASSWORD DWT_MIGRATE_PASSWORD DWT_APP_PASSWORD SESSION_SECRET; do echo "$n=$(openssl rand -hex 32)"; done
-nano deploy/.env
+PG=$(openssl rand -hex 32); MIG=$(openssl rand -hex 32); APP=$(openssl rand -hex 32); SES=$(openssl rand -hex 32)
+D=horarios.miempresa.duckdns.org
+sed -i \
+  -e "s|^DOMAIN=.*|DOMAIN=$D|" \
+  -e "s|^PUBLIC_URL=.*|PUBLIC_URL=https://$D|" \
+  -e "s|^DWT_IMAGE=.*|DWT_IMAGE=dailyworktime:$VERSION|" \
+  -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$PG|" \
+  -e "s|^DWT_MIGRATE_PASSWORD=.*|DWT_MIGRATE_PASSWORD=$MIG|" \
+  -e "s|^DWT_APP_PASSWORD=.*|DWT_APP_PASSWORD=$APP|" \
+  -e "s|^DATABASE_URL=.*|DATABASE_URL=postgres://dwt_app:$APP@postgres:5432/dailyworktime?sslmode=disable|" \
+  -e "s|^MIGRATE_DATABASE_URL=.*|MIGRATE_DATABASE_URL=postgres://dwt_migrate:$MIG@postgres:5432/dailyworktime?sslmode=disable|" \
+  -e "s|^SESSION_SECRET=.*|SESSION_SECRET=$SES|" \
+  deploy/.env
+unset PG MIG APP SES
+grep -E '^(DOMAIN|PUBLIC_URL|DWT_IMAGE|TRUSTED_PROXY)=' deploy/.env
 ```
 
-Pon en `deploy/.env` los tres valores generados en sus variables, **las mismas contraseñas dentro de `DATABASE_URL`
-(usuario `dwt_app`) y `MIGRATE_DATABASE_URL` (usuario `dwt_migrate`)**, `DOMAIN` (el host DuckDNS), `PUBLIC_URL`
-(`https://` + `DOMAIN`), `DWT_IMAGE` (la etiqueta construida) y deja `TRUSTED_PROXY=172.28.0.10`.
+Deja `TRUSTED_PROXY=172.28.0.10`. `TEXT_READER=ocr` (Tesseract local) no necesita llaves: `ANTHROPIC_API_KEY`, Telegram y
+SMTP pueden quedar vacíos.
+
+**Telegram (opcional).** Usa un bot **solo para producción**: la aplicación recibe sus mensajes por *long polling* y
+Telegram solo atiende a un proceso por bot, así que un servidor local con el mismo token provoca `409 Conflict`; además el
+login web solo funciona en el dominio registrado. En BotFather regenera el token (`/revoke`) si el bot ya se usó en
+pruebas, registra el dominio con `/setdomain` (el valor de `DOMAIN`) y pon en `deploy/.env` `TELEGRAM_BOT_TOKEN` y
+`TELEGRAM_BOT_USERNAME` (sin `@`; sin él no aparece el botón de entrar con Telegram).
 
 **Qué ve cada contenedor.** `deploy/.env` solo se usa para interpolar: el Compose le pasa a cada servicio únicamente lo que
 necesita. `app` recibe `DATABASE_URL` (rol `dwt_app`, sin DDL) y sus variables propias, pero **no** las contraseñas de
@@ -143,6 +193,10 @@ Revisa también SSL Labs (A o superior) y que desde fuera solo respondan 22, 80 
 informe de `docs/SEGURIDAD.md`.
 
 ## 5. Respaldos y restauración
+
+Opcional pero recomendado. Sin respaldos, perder la VM o su disco (instancia reclamada o borrada por error) significa
+perder usuarios, horarios publicados y subidas. Si lo omites, al menos guarda de vez en cuando un `pg_dump` fuera del
+servidor.
 
 `deploy/backup/backup.sh` guarda cada día un `pg_dump` en formato custom comprimido y un `tar.gz` del volumen de subidas en
 `BACKUP_DIR` (por defecto `/var/backups/dailyworktime`; usa **otro disco o volumen**), con permisos 600 y rotación a

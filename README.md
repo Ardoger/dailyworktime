@@ -58,7 +58,8 @@ Todo cuelga de `/api`. Sesión por cookie; las peticiones que mutan llevan `X-XS
 - Admin, renders: `GET /admin/weeks/{start}/employees/{file}` (PNG) y `GET /admin/weeks/{start}/export.zip`.
 - Admin, vínculos: `GET /admin/links`, `POST /admin/links/{id}/approve|reject|revoke`.
 - Admin, catálogos: `/admin/config/day-rules`, `/admin/config/settings`, `/admin/config/mutators`,
-  `/admin/config/statuses`, `/admin/zones` y `/admin/employees`.
+  `/admin/config/statuses`, `/admin/zones` y `/admin/employees`. `DELETE /api/admin/zones/{id}` y
+  `DELETE /api/admin/employees/{id}` eliminan solo registros sin historial publicado; si tienen referencias responden 409.
 - Colaborador: `GET /me/schedule?week=current|next` y `GET /me/schedule.png` (este último solo con el render activo).
 - Sin sesión `401`; con otro rol `403`.
 
@@ -226,6 +227,18 @@ go run ./cmd/dailyworktime admin set-telegram ana@example.org 123456789
 - Límites: 10 subidas por hora por admin y un tope diario de extracciones (`max_extractions_per_day` en
   `/api/admin/config/settings`, 20 por defecto, por día de la zona horaria configurada). Ambos responden `429` con
   `Retry-After`.
+- Zonas inactivas: el ajuste `include_inactive_zones` (mismo endpoint, opcional en el `PUT`, `false` por defecto) decide si
+  se publican también las filas de zonas inactivas. En `false` esas filas se ignoran (no se asignan, no se publican y no
+  cuentan para los conflictos); en `true` hay que asignar a todas las personas de la imagen.
+- Publicación automática: el ajuste `auto_publish` (mismo endpoint, opcional en el `PUT`, `true` por defecto aunque la clave
+  no exista) hace que, al terminar la extracción, la semana se publique sola solo si la imagen se leyó completa: `workflow.Build` no devuelve pendientes, la subida
+  no tiene avisos (cuadrícula no detectada, columnas o filas que no cuadran, texto no leído, lector no disponible…; solo la
+  «Leyenda dudosa» es informativa), y ninguna celda a publicar tiene aviso, error de lectura, confianza sin medir o menor que
+  0.5 (el umbral «Baja confianza» de la web). Tampoco puede haber filas a publicar con nombre dudoso, alta propuesta o que
+  falten en la cuadrícula o en el texto. Los conflictos de comida y descansos no la impiden y las filas de zonas inactivas
+  ignoradas no cuentan. Si no es elegible queda en `review`. Se encola con el admin que subió la imagen,
+  se audita como `upload.auto_publish` y la subida expone `auto_published` (migración 00013) hasta que un admin la publique
+  de nuevo.
 - `GET /api/admin/uploads` lista las 20 últimas y `GET /api/admin/uploads/{id}` da estado, semana y error.
 - `serve` arranca los workers de River y, al apagarse, les da el tiempo restante del apagado ordenado; los que no
   terminan se reintentan en el siguiente arranque. River UI no se incluye.

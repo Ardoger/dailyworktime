@@ -160,7 +160,7 @@ func TestRedraftRecomputesTheDraftAndKeepsTheRest(t *testing.T) {
 	ex.Rows[1].Cells[1].Warnings = []string{"aviso de celda"}
 	ex.Rows[1].Cells[2].RawText = "no es una hora"
 
-	Redraft(&ex, Names(catalog().Employees), schedule.DefaultRules())
+	Redraft(&ex, catalog(), schedule.DefaultRules())
 
 	tue := ex.Rows[1].Cells[1]
 	if tue.Entry == nil || *tue.Entry != 510 || tue.Note != "Descarga" || tue.DraftKind != "work" || !tue.CorrectedByAdmin ||

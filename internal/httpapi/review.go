@@ -84,6 +84,8 @@ type rowJSON struct {
 	Proposal   string     `json:"proposal"`
 	Warnings   []string   `json:"warnings"`
 	Cells      []cellJSON `json:"cells"`
+	// Ignored marks an employee row of an inactive zone that is not published.
+	Ignored bool `json:"ignored"`
 }
 
 type uploadConflictJSON struct {
@@ -128,15 +130,25 @@ func nonNilStrings(s []string) []string {
 	return s
 }
 
-func extractionResponse(ex store.Extraction) extractionJSON {
+// extractionResponse maps the extraction for the review. The catalog decides,
+// at this moment, which rows are ignored (inactive zones that are not
+// published): they carry no pending warnings and their conflicts are left out.
+func extractionResponse(ex store.Extraction, cat workflow.Catalog) extractionJSON {
 	out := extractionJSON{
 		Warnings: nonNilStrings(ex.Warnings), Rows: make([]rowJSON, len(ex.Rows)),
-		Conflicts: make([]uploadConflictJSON, len(ex.Conflicts)), Problems: []string{},
+		Conflicts: make([]uploadConflictJSON, 0, len(ex.Conflicts)), Problems: []string{},
 	}
 	for i, r := range ex.Rows {
 		row := rowJSON{
 			Row: r.Index, Kind: r.Kind, RawName: r.RawName, ZoneName: r.ZoneName, ZoneID: r.ZoneID,
 			EmployeeID: r.EmployeeID, Proposal: r.Proposal, Warnings: nonNilStrings(r.Warnings), Cells: []cellJSON{},
+		}
+		ignored := cat.Ignores(r.ZoneID)
+		switch {
+		case ignored && r.Kind == review.KindZone:
+			row.Warnings = inactiveZoneWarnings(r)
+		case ignored && r.Kind == review.KindEmployee:
+			row.Ignored, row.Warnings = true, []string{}
 		}
 		for _, c := range r.Cells {
 			cell := cellJSON{
@@ -149,18 +161,37 @@ func extractionResponse(ex store.Extraction) extractionJSON {
 				lunch := schedule.Lunch{Start: schedule.Clock(*c.LunchStart), End: schedule.Clock(*c.LunchEnd), Tentative: c.LunchTentative}
 				cell.LunchText = lunch.Text()
 			}
+			if row.Ignored {
+				cell.Warnings = []string{}
+			}
 			row.Cells = append(row.Cells, cell)
 		}
 		out.Rows[i] = row
 	}
-	for i, c := range ex.Conflicts {
+	for _, c := range ex.Conflicts {
+		if cat.Ignores(c.ZoneID) {
+			continue
+		}
 		label := schedule.Conflict{Kind: schedule.ConflictKind(c.Kind), Possible: c.Possible}.Label()
-		out.Conflicts[i] = uploadConflictJSON{
+		out.Conflicts = append(out.Conflicts, uploadConflictJSON{
 			ZoneName: c.ZoneName, ZoneID: c.ZoneID, Day: c.Day, Kind: c.Kind, Label: label, Possible: c.Possible,
 			Detail: c.Detail, Employees: nonNilStrings(c.Employees),
-		}
+		})
 	}
 	return out
+}
+
+// inactiveZoneWarnings replaces the "zone is inactive" warning of a zone row
+// with the one that says its rows are not published.
+func inactiveZoneWarnings(r store.UploadRow) []string {
+	stale := fmt.Sprintf("La zona %s está inactiva.", r.ZoneName)
+	out := make([]string, 0, len(r.Warnings)+1)
+	for _, w := range r.Warnings {
+		if w != stale {
+			out = append(out, w)
+		}
+	}
+	return append(out, fmt.Sprintf("La zona %s está inactiva: sus filas no se publican.", r.ZoneName))
 }
 
 // publishable reports whether an upload in this status can be corrected and
@@ -170,16 +201,12 @@ func publishable(status string) bool {
 }
 
 // problemsOf lists what keeps the upload from being published with the
-// current rules and catalog.
-func (u *uploadsAPI) problemsOf(ctx context.Context, up store.Upload, ex store.Extraction) ([]string, error) {
+// current rules and the catalog cat.
+func (u *uploadsAPI) problemsOf(ctx context.Context, up store.Upload, ex store.Extraction, cat workflow.Catalog) ([]string, error) {
 	if !publishable(up.Status) {
 		return []string{}, nil
 	}
 	rules, err := u.st.LoadRules(ctx)
-	if err != nil {
-		return nil, err
-	}
-	cat, err := workflow.LoadCatalog(ctx, u.st)
 	if err != nil {
 		return nil, err
 	}
@@ -203,9 +230,14 @@ func (u *uploadsAPI) writeDetail(w http.ResponseWriter, r *http.Request, id int6
 		storeFail(w, r, err, storeMsgs{})
 		return
 	}
-	out := uploadDetailJSON{uploadJSON: uploadResponse(up), extractionJSON: extractionResponse(ex)}
+	cat, err := workflow.LoadCatalog(ctx, u.st)
+	if err != nil {
+		writeInternalError(w, r, err)
+		return
+	}
+	out := uploadDetailJSON{uploadJSON: uploadResponse(up), extractionJSON: extractionResponse(ex, cat)}
 	if len(ex.Rows) > 0 {
-		if out.Problems, err = u.problemsOf(ctx, up, ex); err != nil {
+		if out.Problems, err = u.problemsOf(ctx, up, ex, cat); err != nil {
 			writeInternalError(w, r, err)
 			return
 		}
@@ -348,12 +380,17 @@ func (u *uploadsAPI) putCells(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w, r, err)
 		return
 	}
+	inactive, err := u.includeInactiveZones(ctx)
+	if err != nil {
+		writeInternalError(w, r, err)
+		return
+	}
 	err = u.st.EditUpload(ctx, id, adminID(r), "upload.cells.update", func(ctx context.Context, e *store.UploadEdit) (any, error) {
 		audit, err := applyCellEdits(e.Extraction, edits)
 		if err != nil {
 			return nil, err
 		}
-		if err := redraft(ctx, e, rules); err != nil {
+		if err := redraft(ctx, e, rules, inactive); err != nil {
 			return nil, err
 		}
 		return map[string]any{"cells": audit}, nil
@@ -366,13 +403,23 @@ func (u *uploadsAPI) putCells(w http.ResponseWriter, r *http.Request) {
 }
 
 // redraft computes the draft and the conflicts again inside the correction.
-func redraft(ctx context.Context, e *store.UploadEdit, rules schedule.Rules) error {
+func redraft(ctx context.Context, e *store.UploadEdit, rules schedule.Rules, includeInactiveZones bool) error {
 	emps, err := e.Employees(ctx)
 	if err != nil {
 		return err
 	}
-	workflow.Redraft(e.Extraction, workflow.Names(emps), rules)
+	zones, err := e.Zones(ctx)
+	if err != nil {
+		return err
+	}
+	workflow.Redraft(e.Extraction, workflow.Catalog{Zones: zones, Employees: emps, IncludeInactiveZones: includeInactiveZones}, rules)
 	return nil
+}
+
+// includeInactiveZones reads the include_inactive_zones setting.
+func (u *uploadsAPI) includeInactiveZones(ctx context.Context) (bool, error) {
+	st, err := u.st.Settings(ctx)
+	return st.IncludeInactiveZones, err
 }
 
 // ---- rows ----
@@ -620,12 +667,17 @@ func (u *uploadsAPI) putRows(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w, r, err)
 		return
 	}
+	inactive, err := u.includeInactiveZones(ctx)
+	if err != nil {
+		writeInternalError(w, r, err)
+		return
+	}
 	err = u.st.EditUpload(ctx, id, adminID(r), "upload.rows.update", func(ctx context.Context, e *store.UploadEdit) (any, error) {
 		audit, err := applyRowEdits(ctx, e, edits)
 		if err != nil {
 			return nil, err
 		}
-		if err := redraft(ctx, e, rules); err != nil {
+		if err := redraft(ctx, e, rules, inactive); err != nil {
 			return nil, err
 		}
 		return map[string]any{"rows": audit}, nil
@@ -681,6 +733,11 @@ func (u *uploadsAPI) putWeek(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w, r, err)
 		return
 	}
+	inactive, err := u.includeInactiveZones(ctx)
+	if err != nil {
+		writeInternalError(w, r, err)
+		return
+	}
 	err = u.st.EditUpload(ctx, id, adminID(r), "upload.week.update", func(ctx context.Context, e *store.UploadEdit) (any, error) {
 		// A published week is corrected by recalculating it, not by moving its image.
 		if e.Upload.Status != store.UploadReview {
@@ -688,7 +745,7 @@ func (u *uploadsAPI) putWeek(w http.ResponseWriter, r *http.Request) {
 		}
 		from := e.Upload.WeekStart.Format(time.DateOnly)
 		e.Upload.WeekStart = week
-		if err := redraft(ctx, e, rules); err != nil {
+		if err := redraft(ctx, e, rules, inactive); err != nil {
 			return nil, err
 		}
 		return map[string]any{"from": from, "to": week.Format(time.DateOnly)}, nil
@@ -729,7 +786,12 @@ func (u *uploadsAPI) publish(w http.ResponseWriter, r *http.Request) {
 		storeFail(w, r, err, storeMsgs{})
 		return
 	}
-	problems, err := u.problemsOf(ctx, up, ex)
+	cat, err := workflow.LoadCatalog(ctx, u.st)
+	if err != nil {
+		writeInternalError(w, r, err)
+		return
+	}
+	problems, err := u.problemsOf(ctx, up, ex, cat)
 	if err != nil {
 		writeInternalError(w, r, err)
 		return

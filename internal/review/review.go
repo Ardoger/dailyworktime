@@ -38,6 +38,22 @@ const (
 // flagged for review.
 const LowConfidence = 0.5
 
+// NameDoubtWarning starts the row warning of a name read with low confidence;
+// the auto-publish check looks for it.
+const NameDoubtWarning = "Nombre dudoso"
+
+// LegendDoubtWarning starts the upload warning of a legend label read with low
+// confidence. It is informative: the auto-publish check lets it through, as
+// the legend does not change any schedule.
+const LegendDoubtWarning = "Leyenda dudosa"
+
+// Row warnings of a row that one of the two readers did not see; the
+// auto-publish check looks for them.
+const (
+	MissingInGridWarning = "Esta fila no aparece en la cuadrícula"
+	MissingInTextWarning = "Esta fila no aparece en el texto leído"
+)
+
 // Warnings of the whole upload.
 const (
 	msgNoGrid = "No se detectó la cuadrícula de la imagen: los colores (mutadores) no se leyeron; márcalos en la revisión."
@@ -48,6 +64,23 @@ const (
 type Catalog struct {
 	Zones     []Zone
 	Employees []Employee
+	// IncludeInactiveZones keeps the rows of inactive zones in the conflicts;
+	// by default they are left out, as they are not published.
+	IncludeInactiveZones bool
+}
+
+// Ignores reports whether the rows of the zone id stay out of the conflicts:
+// the zone exists in the catalog and is inactive.
+func (c Catalog) Ignores(zoneID *int64) bool {
+	if c.IncludeInactiveZones || zoneID == nil {
+		return false
+	}
+	for _, z := range c.Zones {
+		if z.ID == *zoneID {
+			return !z.Active
+		}
+	}
+	return false
 }
 
 // Zone is a catalog zone.
@@ -160,7 +193,7 @@ func Merge(grid *extract.Grid, read *vision.Result, cat Catalog, rules schedule.
 		res.Rows = append(res.Rows, mergeRow(i, p, grid != nil, read != nil))
 	}
 	matchNames(res.Rows, cat)
-	res.Conflicts = draft(res.Rows, rules)
+	res.Conflicts = draft(res.Rows, rules, cat.Ignores)
 	return res
 }
 
@@ -200,7 +233,7 @@ func checkConfidence(read *vision.Result, warn func(string, ...any)) {
 	}
 	for _, l := range read.Legend {
 		if l.Confidence != nil && *l.Confidence < vision.LowConfidence {
-			warn("Leyenda dudosa (lectura con confianza %.2f): «%s».", *l.Confidence, cleanText(l.Label))
+			warn(LegendDoubtWarning+" (lectura con confianza %.2f): «%s».", *l.Confidence, cleanText(l.Label))
 		}
 	}
 }
@@ -286,7 +319,7 @@ func mergeRow(index int, p pair, hasGrid, hasRead bool) Row {
 		row.Kind = p.r.Kind
 		row.RawName = cleanRaw(p.r.Name, row.warn, "el nombre")
 		if c := p.r.NameConfidence; c != nil && *c < vision.LowConfidence && row.RawName != "" {
-			row.warn("Nombre dudoso (lectura con confianza %.2f): confirma «%s».", *c, row.RawName)
+			row.warn(NameDoubtWarning+" (lectura con confianza %.2f): confirma «%s».", *c, row.RawName)
 		}
 	} else {
 		row.Kind = gridKind(p.g.Kind)
@@ -295,10 +328,10 @@ func mergeRow(index int, p pair, hasGrid, hasRead bool) Row {
 		row.warn("La cuadrícula ve una fila de %s y el texto leído una de %s.", kindLabel(gridKind(p.g.Kind)), kindLabel(p.r.Kind))
 	}
 	if hasGrid && p.g == nil {
-		row.warn("Esta fila no aparece en la cuadrícula: sus colores no se leyeron.")
+		row.warn(MissingInGridWarning + ": sus colores no se leyeron.")
 	}
 	if hasRead && p.r == nil {
-		row.warn("Esta fila no aparece en el texto leído: captura su nombre y sus celdas.")
+		row.warn(MissingInTextWarning + ": captura su nombre y sus celdas.")
 	}
 	if row.Kind != KindEmployee {
 		return row
@@ -456,20 +489,21 @@ func matchNames(rows []Row, cat Catalog) {
 
 // Redraft computes again the drafts and the conflicts of rows after the admin
 // corrected them. Every cell starts clean, so a corrected one does not keep a
-// stale reason.
-func Redraft(rows []Row, rules schedule.Rules) []Conflict {
+// stale reason. The rows of the zones ignores accepts stay out of the conflicts.
+func Redraft(rows []Row, rules schedule.Rules, ignores func(zoneID *int64) bool) []Conflict {
 	for i := range rows {
 		for j := range rows[i].Cells {
 			rows[i].Cells[j].ParseError, rows[i].Cells[j].Draft = "", nil
 		}
 	}
-	return draft(rows, rules)
+	return draft(rows, rules, ignores)
 }
 
 // draft evaluates every employee cell with the rules and computes the
 // conflicts of each zone. Cells that cannot be read keep their reason and
-// stay out of the conflicts.
-func draft(rows []Row, rules schedule.Rules) []Conflict {
+// stay out of the conflicts, and so do the rows of the zones ignores accepts
+// (their cells are still evaluated, to show them).
+func draft(rows []Row, rules schedule.Rules, ignores func(zoneID *int64) bool) []Conflict {
 	type group struct {
 		name  string
 		id    *int64
@@ -493,7 +527,7 @@ func draft(rows []Row, rules schedule.Rules) []Conflict {
 			c.Draft = &res
 			week.Days[d] = res
 		}
-		if r.ZoneName == "" {
+		if r.ZoneName == "" || ignores(r.ZoneID) {
 			continue
 		}
 		key := schedule.NormalizeName(r.ZoneName)

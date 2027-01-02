@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 
 	"github.com/Ardoger/dailyworktime/internal/extract"
@@ -15,6 +16,7 @@ import (
 	"github.com/Ardoger/dailyworktime/internal/schedule"
 	"github.com/Ardoger/dailyworktime/internal/store"
 	"github.com/Ardoger/dailyworktime/internal/vision"
+	"github.com/Ardoger/dailyworktime/internal/workflow"
 )
 
 // extractAttempts bounds the retries of an extraction: each one may cost a
@@ -48,9 +50,9 @@ type uploadStore interface {
 	TransitionUpload(ctx context.Context, id int64, from []string, to, errMsg string) error
 	Upload(ctx context.Context, id int64) (store.Upload, error)
 	LoadRules(ctx context.Context) (schedule.Rules, error)
-	Zones(ctx context.Context) ([]store.Zone, error)
-	Employees(ctx context.Context, f store.EmployeeFilter) ([]store.Employee, error)
+	workflow.CatalogSource
 	CompleteExtraction(ctx context.Context, id int64, ex store.Extraction) error
+	QueueAutoPublish(ctx context.Context, id int64, adminID *int64, enqueue func(ctx context.Context, tx pgx.Tx) error) error
 }
 
 // Originals reads the uploaded images; *os.Root on STORAGE_DIR implements it.
@@ -87,6 +89,9 @@ type extractWorker struct {
 	extractor extract.Extractor
 	reader    vision.Reader
 	logger    *slog.Logger
+	// enqueuePublish adds the publish job inside the auto-publish transaction;
+	// nil turns auto publishing off.
+	enqueuePublish func(ctx context.Context, tx pgx.Tx, uploadID, adminID int64) error
 }
 
 // Work moves the upload from queued to extracting, extracts it and leaves it
@@ -200,7 +205,48 @@ func (w *extractWorker) extract(ctx context.Context, id int64) error {
 	if readWarning != "" {
 		res.Warnings = append(res.Warnings, readWarning)
 	}
-	return w.store.CompleteExtraction(ctx, id, toExtraction(res))
+	ex := toExtraction(res)
+	if err := w.store.CompleteExtraction(ctx, id, ex); err != nil {
+		return err
+	}
+	w.autoPublish(ctx, up, ex, rules)
+	return nil
+}
+
+// autoPublish queues the publication of the extraction just saved when the
+// auto_publish setting is on and nothing is pending (workflow.AutoPublishable).
+// It never fails the job: the extraction is already saved, and an upload that
+// could not be queued simply waits in review.
+func (w *extractWorker) autoPublish(ctx context.Context, up store.Upload, ex store.Extraction, rules schedule.Rules) {
+	if w.enqueuePublish == nil {
+		return
+	}
+	st, err := w.store.Settings(ctx)
+	if err != nil || !st.AutoPublish {
+		if err != nil {
+			w.logger.ErrorContext(ctx, "extract: read settings for auto publish", "upload_id", up.ID, "error", err)
+		}
+		return
+	}
+	cat, err := workflow.LoadCatalog(ctx, w.store)
+	if err == nil {
+		var ok bool
+		if ok, err = workflow.AutoPublishable(up.WeekStart, up.ID, ex, cat, rules); err == nil && !ok {
+			return
+		}
+	}
+	if err == nil {
+		var admin int64
+		if up.UploadedBy != nil {
+			admin = *up.UploadedBy
+		}
+		err = w.store.QueueAutoPublish(ctx, up.ID, up.UploadedBy, func(ctx context.Context, tx pgx.Tx) error {
+			return w.enqueuePublish(ctx, tx, up.ID, admin)
+		})
+	}
+	if err != nil {
+		w.logger.ErrorContext(ctx, "extract: auto publish", "upload_id", up.ID, "error", err)
+	}
 }
 
 func (w *extractWorker) catalog(ctx context.Context) (review.Catalog, error) {
@@ -212,7 +258,11 @@ func (w *extractWorker) catalog(ctx context.Context) (review.Catalog, error) {
 	if err != nil {
 		return review.Catalog{}, err
 	}
-	var cat review.Catalog
+	st, err := w.store.Settings(ctx)
+	if err != nil {
+		return review.Catalog{}, err
+	}
+	cat := review.Catalog{IncludeInactiveZones: st.IncludeInactiveZones}
 	for _, z := range zones {
 		cat.Zones = append(cat.Zones, review.Zone{ID: z.ID, Name: z.Name, Active: z.Active})
 	}

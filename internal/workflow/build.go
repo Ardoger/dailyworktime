@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Ardoger/dailyworktime/internal/review"
 	"github.com/Ardoger/dailyworktime/internal/schedule"
 	"github.com/Ardoger/dailyworktime/internal/store"
 )
@@ -18,10 +19,25 @@ type Catalog struct {
 	Employees []store.Employee
 	Mutators  []store.Mutator
 	Statuses  []store.CellStatus
+	// IncludeInactiveZones is the include_inactive_zones setting: when false,
+	// the employee rows of inactive zones are not published.
+	IncludeInactiveZones bool
+}
+
+// Ignores reports whether the employee rows of the zone id are left out: the
+// zone exists in the catalog, is inactive and inactive zones are not included.
+// An unknown zone (or none) is never ignored.
+func (c Catalog) Ignores(zoneID *int64) bool {
+	rc := review.Catalog{IncludeInactiveZones: c.IncludeInactiveZones}
+	for _, z := range c.Zones {
+		rc.Zones = append(rc.Zones, review.Zone{ID: z.ID, Name: z.Name, Active: z.Active})
+	}
+	return rc.Ignores(zoneID)
 }
 
 // CatalogSource reads the catalog (a *store.Store).
 type CatalogSource interface {
+	Settings(ctx context.Context) (store.Settings, error)
 	Zones(ctx context.Context) ([]store.Zone, error)
 	Employees(ctx context.Context, f store.EmployeeFilter) ([]store.Employee, error)
 	Mutators(ctx context.Context) ([]store.Mutator, error)
@@ -46,6 +62,11 @@ func LoadCatalog(ctx context.Context, src CatalogSource) (Catalog, error) {
 	if cat.Statuses, err = src.Statuses(ctx); err != nil {
 		return Catalog{}, err
 	}
+	st, err := src.Settings(ctx)
+	if err != nil {
+		return Catalog{}, err
+	}
+	cat.IncludeInactiveZones = st.IncludeInactiveZones
 	return cat, nil
 }
 
@@ -66,6 +87,8 @@ type member struct {
 // problems are the reasons, in Spanish for the admin, why the upload cannot
 // be saved yet: rows without an employee, repeated or inactive employees and
 // cells that cannot be read. With problems the returned schedule is empty.
+// Unless cat.IncludeInactiveZones, the rows of inactive zones are ignored:
+// they raise no problems and are not published.
 func Build(week time.Time, uploadID *int64, ex store.Extraction, cat Catalog, rules schedule.Rules) (store.NewSchedule, []string, error) {
 	var problems []string
 	problem := func(format string, a ...any) { problems = append(problems, fmt.Sprintf(format, a...)) }
@@ -79,7 +102,7 @@ func Build(week time.Time, uploadID *int64, ex store.Extraction, cat Catalog, ru
 	rowOf := map[int64]int{}
 	var positions []int
 	for _, r := range ex.Rows {
-		if r.Kind != "employee" {
+		if r.Kind != "employee" || cat.Ignores(r.ZoneID) {
 			continue
 		}
 		where := fmt.Sprintf("Fila %d («%s»)", r.Index+1, r.RawName)

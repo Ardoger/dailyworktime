@@ -16,6 +16,8 @@ export interface UploadSummary {
   week_end: string;
   status: UploadStatus;
   error: string;
+  /** True when the extraction published the week by itself (auto_publish setting). */
+  auto_published?: boolean;
 }
 
 export interface ReviewCell {
@@ -41,6 +43,8 @@ export interface ReviewRow {
   proposal: '' | 'new_zone' | 'new_employee' | string;
   warnings: string[];
   cells: ReviewCell[];
+  /** A row of an inactive zone that is not published (the include_inactive_zones setting is off). */
+  ignored?: boolean;
 }
 
 interface ReviewConflict {

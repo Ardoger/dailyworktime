@@ -106,6 +106,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: docker/setup-qemu-action@v4
       - uses: docker/setup-buildx-action@v4
+      # One value for every build below, so the scanned image still comes from the first build's cache.
+      - name: APT refresh date
+        run: echo "APT_REFRESH=$(date -u +%Y-%m-%d)" >> "$GITHUB_ENV"
       # Both architectures of the production image (the VM is arm64); nothing is pushed.
       - name: Build linux/amd64 and linux/arm64 (no push)
         uses: docker/build-push-action@v7
@@ -113,7 +116,9 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: false
-          build-args: VERSION=ci-${{ github.sha }}
+          build-args: |
+            VERSION=ci-${{ github.sha }}
+            APT_REFRESH=${{ env.APT_REFRESH }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
       # The amd64 image again, from the cache, loaded into Docker to test and scan it.
@@ -125,7 +130,9 @@ jobs:
           push: false
           load: true
           tags: ${{ env.IMAGE }}
-          build-args: VERSION=ci-${{ github.sha }}
+          build-args: |
+            VERSION=ci-${{ github.sha }}
+            APT_REFRESH=${{ env.APT_REFRESH }}
           cache-from: type=gha
       - name: Image contents
         run: |
