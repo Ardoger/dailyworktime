@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // SKUEntry is one row of sku_entries: a price and photo captured for a SKU.
@@ -82,16 +83,46 @@ func (s *Store) SKUHistory(ctx context.Context, sku string, limit int) ([]SKUEnt
 	if err != nil {
 		return nil, fmt.Errorf("sku history: %w", err)
 	}
+	return collectSKUEntries(rows, "sku history")
+}
+
+func collectSKUEntries(rows pgx.Rows, what string) ([]SKUEntry, error) {
 	defer rows.Close()
 	var out []SKUEntry
 	for rows.Next() {
 		e, err := scanSKUEntry(rows)
 		if err != nil {
-			return nil, fmt.Errorf("sku history: %w", err)
+			return nil, fmt.Errorf("%s: %w", what, err)
 		}
 		out = append(out, e)
 	}
 	return out, rows.Err()
+}
+
+// SKUCursor is the position of an entry in the order of LatestSKUEntries.
+type SKUCursor struct {
+	CreatedAt time.Time
+	ID        int64
+}
+
+// LatestSKUEntries returns the newest entry of each SKU, the one
+// LatestSKUEntry gives, newest first and at most limit of them. With before it
+// returns only those after that position, so entries captured between two
+// pages neither repeat a SKU nor move the others.
+func (s *Store) LatestSKUEntries(ctx context.Context, before *SKUCursor, limit int) ([]SKUEntry, error) {
+	// Everything is before infinity: the first page needs no other query.
+	at, id := pgtype.Timestamptz{InfinityModifier: pgtype.Infinity, Valid: true}, int64(0)
+	if before != nil {
+		at, id = pgtype.Timestamptz{Time: before.CreatedAt, Valid: true}, before.ID
+	}
+	rows, err := s.db.Query(ctx,
+		"SELECT "+skuEntryColumns+" FROM sku_entries e WHERE (e.created_at, e.id) < ($1, $2) "+
+			"AND e.id = (SELECT n.id FROM sku_entries n WHERE n.sku = e.sku ORDER BY n.created_at DESC, n.id DESC LIMIT 1) "+
+			"ORDER BY e.created_at DESC, e.id DESC LIMIT $3", at, id, limit)
+	if err != nil {
+		return nil, fmt.Errorf("latest sku entries: %w", err)
+	}
+	return collectSKUEntries(rows, "latest sku entries")
 }
 
 // SKUEntry returns one entry by id, or ErrNotFound.
