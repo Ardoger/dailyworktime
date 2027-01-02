@@ -1,3 +1,7 @@
+# False positive: the public Adsterra ad identifier in router.go (served in the HTML to anyone, not a secret).
+# The PR squash created a new commit carrying the same line already excepted in the original commit.
+cbdac34ac17e077cf50e7592421c4ce7ac93f34e:internal/httpapi/router.go:generic-api-key:291
+
 # False positive: a path traversal test string in a table-driven test (not a secret).
 # The line was already removed from the tree in a later commit; history is not rewritten.
 93d444b1147c0f73f0f54e48f80fe3cf8f7c17fa:internal/render/page_test.go:generic-api-key:209

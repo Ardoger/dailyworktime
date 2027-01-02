@@ -23,7 +23,7 @@ export class SidebarComponent {
   // The admin sections of the plan are not built yet: they all lead to the "Próximamente" page.
   protected readonly items: readonly NavItem[] = [
     { path: '/inicio', label: 'Inicio', icon: 'simple-icon-home' },
-    { path: '/admin/subir', label: 'Subir', icon: 'simple-icon-cloud-upload' },
+    { path: '/admin/subir', label: 'Subir / Revisar', icon: 'simple-icon-cloud-upload' },
     { path: '/admin/semanas', label: 'Semanas', icon: 'simple-icon-calendar' },
     { path: '/admin/colaboradores', label: 'Colaboradores', icon: 'simple-icon-people' },
     { path: '/admin/reglas', label: 'Reglas', icon: 'simple-icon-settings' },

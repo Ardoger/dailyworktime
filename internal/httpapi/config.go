@@ -47,11 +47,13 @@ func (c *configAPI) routes(r chi.Router) {
 	r.Post("/zones", c.createZone)
 	r.Get("/zones/{id}", c.getZone)
 	r.Put("/zones/{id}", c.updateZone)
+	r.Delete("/zones/{id}", c.deleteZone)
 
 	r.Get("/employees", c.listEmployees)
 	r.Post("/employees", c.createEmployee)
 	r.Get("/employees/{id}", c.getEmployee)
 	r.Put("/employees/{id}", c.updateEmployee)
+	r.Delete("/employees/{id}", c.deleteEmployee)
 }
 
 // ---- shared helpers ----
@@ -83,6 +85,7 @@ type storeMsgs struct {
 	duplicate  string
 	invalidRef string
 	protected  string
+	conflict   string
 }
 
 // storeFail answers a store error: known ones with their message, the rest as 500.
@@ -96,6 +99,8 @@ func storeFail(w http.ResponseWriter, r *http.Request, err error, m storeMsgs) {
 		badRequest(w, m.invalidRef)
 	case errors.Is(err, store.ErrProtected) && m.protected != "":
 		badRequest(w, m.protected)
+	case errors.Is(err, store.ErrReferenced) && m.conflict != "":
+		writeError(w, http.StatusConflict, m.conflict)
 	default:
 		writeInternalError(w, r, err)
 	}
@@ -242,6 +247,8 @@ type settingsBody struct {
 	MaxExtractionsPerDay *int `json:"max_extractions_per_day"`
 	// IncludeInactiveZones is optional in a PUT too: absent keeps the current value.
 	IncludeInactiveZones *bool `json:"include_inactive_zones"`
+	// AutoPublish is optional in a PUT as well: absent keeps the current value.
+	AutoPublish *bool `json:"auto_publish"`
 }
 
 // maxExtractionsCap bounds max_extractions_per_day.
@@ -252,7 +259,7 @@ func settingsResponse(s store.Settings) settingsBody {
 		Timezone: &s.Timezone, WeekCutoff: ptr(s.WeekCutoff.HHMM()),
 		ShortLunchMinutes: &s.ShortLunchMinutes, TentativeLunchMinutes: &s.TentativeLunchMinutes,
 		RestLimit: &s.RestLimit, AMFrom: &s.AMFrom, AMTo: &s.AMTo, MaxExtractionsPerDay: &s.MaxExtractionsPerDay,
-		IncludeInactiveZones: &s.IncludeInactiveZones,
+		IncludeInactiveZones: &s.IncludeInactiveZones, AutoPublish: &s.AutoPublish,
 	}
 }
 
@@ -306,8 +313,8 @@ func (c *configAPI) putSettings(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, msg)
 		return
 	}
-	maxExtractions, includeInactive := b.MaxExtractionsPerDay, b.IncludeInactiveZones
-	if maxExtractions == nil || includeInactive == nil {
+	maxExtractions, includeInactive, autoPublish := b.MaxExtractionsPerDay, b.IncludeInactiveZones, b.AutoPublish
+	if maxExtractions == nil || includeInactive == nil || autoPublish == nil {
 		cur, err := c.st.Settings(r.Context())
 		if err != nil {
 			writeInternalError(w, r, err)
@@ -319,11 +326,14 @@ func (c *configAPI) putSettings(w http.ResponseWriter, r *http.Request) {
 		if includeInactive == nil {
 			includeInactive = &cur.IncludeInactiveZones
 		}
+		if autoPublish == nil {
+			autoPublish = &cur.AutoPublish
+		}
 	}
 	err := c.st.SetSettings(r.Context(), adminID(r), store.Settings{
 		Timezone: tz, WeekCutoff: cutoff, ShortLunchMinutes: *b.ShortLunchMinutes,
 		TentativeLunchMinutes: *b.TentativeLunchMinutes, RestLimit: *b.RestLimit, AMFrom: *b.AMFrom, AMTo: *b.AMTo,
-		MaxExtractionsPerDay: *maxExtractions, IncludeInactiveZones: *includeInactive,
+		MaxExtractionsPerDay: *maxExtractions, IncludeInactiveZones: *includeInactive, AutoPublish: *autoPublish,
 	})
 	if err != nil {
 		writeInternalError(w, r, err)
@@ -726,6 +736,25 @@ func (c *configAPI) updateZone(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+func (c *configAPI) deleteZone(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	z, err := c.st.Zone(r.Context(), id)
+	if err != nil {
+		storeFail(w, r, err, zoneMsgs)
+		return
+	}
+	msgs := zoneMsgs
+	msgs.conflict = "La zona " + z.Name + " tiene colaboradores u horarios publicados: desactívala en lugar de borrarla."
+	if err := c.st.DeleteZone(r.Context(), adminID(r), id); err != nil {
+		storeFail(w, r, err, msgs)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // ---- employees ----
 
 const maxAliases = 10
@@ -898,4 +927,23 @@ func (c *configAPI) updateEmployee(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func (c *configAPI) deleteEmployee(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	e, err := c.st.Employee(r.Context(), id)
+	if err != nil {
+		storeFail(w, r, err, employeeMsgs)
+		return
+	}
+	msgs := employeeMsgs
+	msgs.conflict = e.DisplayName + " tiene horarios publicados: desactívalo en lugar de borrarlo."
+	if err := c.st.DeleteEmployee(r.Context(), adminID(r), id); err != nil {
+		storeFail(w, r, err, msgs)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

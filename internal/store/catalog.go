@@ -304,6 +304,18 @@ func (s *Store) UpdateZone(ctx context.Context, adminID *int64, z Zone) (Zone, e
 	return out, err
 }
 
+// DeleteZone removes a zone only when no employees or published schedule rows reference it.
+func (s *Store) DeleteZone(ctx context.Context, adminID *int64, id int64) error {
+	err := s.audited(ctx, adminID, "config.zone.delete", func(tx pgx.Tx) (string, any, error) {
+		z, err := scanZone(tx.QueryRow(ctx, "DELETE FROM zones WHERE id = $1 RETURNING "+zoneColumns, id))
+		return target("zone", id), z, notFoundIfNoRows(err)
+	})
+	if errors.Is(err, ErrInvalidRef) {
+		return ErrReferenced
+	}
+	return err
+}
+
 // ---- employees ----
 
 const employeeColumns = "id, zone_id, display_name, normalized_name, aliases, email, email_opt_in, active"
@@ -392,4 +404,16 @@ func (s *Store) UpdateEmployee(ctx context.Context, adminID *int64, e Employee) 
 		return target("employee", e.ID), employeeAudit(out), notFoundIfNoRows(err)
 	})
 	return out, err
+}
+
+// DeleteEmployee removes an employee only when no published schedule rows reference it.
+func (s *Store) DeleteEmployee(ctx context.Context, adminID *int64, id int64) error {
+	err := s.audited(ctx, adminID, "config.employee.delete", func(tx pgx.Tx) (string, any, error) {
+		e, err := scanEmployee(tx.QueryRow(ctx, "DELETE FROM employees WHERE id = $1 RETURNING "+employeeColumns, id))
+		return target("employee", id), employeeAudit(e), notFoundIfNoRows(err)
+	})
+	if errors.Is(err, ErrInvalidRef) {
+		return ErrReferenced
+	}
+	return err
 }

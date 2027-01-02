@@ -1,4 +1,4 @@
-<div class="page-header"><h1>Subir horario</h1></div>
+<div class="page-header"><h1>Subir y revisar horarios</h1></div>
 
 @if (success()) {
   <div class="alert alert-success" role="status">{{ success() }}</div>
@@ -47,7 +47,7 @@
 
   @if (current(); as up) {
     <div class="alert alert-info" role="status" data-testid="current-status">
-      <strong>Procesamiento:</strong> {{ statusLabel(up.status) }}
+      <strong>Procesamiento:</strong> {{ statusLabel(up.status, up.auto_published) }}
       @if (up.status === 'queued' || up.status === 'extracting') {
         <span class="text-muted"> (se actualiza solo)</span>
       }
@@ -86,7 +86,7 @@
               <td>{{ u.week_start }} – {{ u.week_end }}</td>
               <td>
                 <span class="badge" [class.badge-success]="u.status === 'published'" [class.badge-danger]="u.status === 'failed'"
-                  [class.badge-warning]="u.status === 'review'">{{ statusLabel(u.status) }}</span>
+                  [class.badge-warning]="u.status === 'review'">{{ statusLabel(u.status, u.auto_published) }}</span>
               </td>
               <td>
                 @if (u.status === 'review' || u.status === 'published') {

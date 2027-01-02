@@ -16,6 +16,8 @@ export interface UploadSummary {
   week_end: string;
   status: UploadStatus;
   error: string;
+  /** True when the extraction published the week by itself (auto_publish setting). */
+  auto_published?: boolean;
 }
 
 export interface ReviewCell {

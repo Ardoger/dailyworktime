@@ -113,6 +113,18 @@ func (s *Store) EditUpload(ctx context.Context, id int64, adminID *int64, action
 // ErrNotFound means the upload does not exist and ErrBadState that it is in
 // another status.
 func (s *Store) QueuePublish(ctx context.Context, id int64, adminID *int64, enqueue func(ctx context.Context, tx pgx.Tx) error) error {
+	return s.queuePublish(ctx, id, adminID, "upload.publish.request", false, enqueue)
+}
+
+// QueueAutoPublish is QueuePublish for a publication the extraction decided by
+// itself (auto_publish): it is audited as upload.auto_publish and the upload
+// stays marked auto_published until an admin publishes it again.
+func (s *Store) QueueAutoPublish(ctx context.Context, id int64, adminID *int64, enqueue func(ctx context.Context, tx pgx.Tx) error) error {
+	return s.queuePublish(ctx, id, adminID, "upload.auto_publish", true, enqueue)
+}
+
+func (s *Store) queuePublish(ctx context.Context, id int64, adminID *int64, action string, auto bool,
+	enqueue func(ctx context.Context, tx pgx.Tx) error) error {
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var status string
 		if err := tx.QueryRow(ctx, "SELECT status FROM uploads WHERE id = $1 FOR UPDATE", id).Scan(&status); err != nil {
@@ -121,9 +133,12 @@ func (s *Store) QueuePublish(ctx context.Context, id int64, adminID *int64, enqu
 		if !reviewable(status) {
 			return ErrBadState
 		}
+		if _, err := tx.Exec(ctx, "UPDATE uploads SET auto_published = $2 WHERE id = $1", id, auto); err != nil {
+			return fmt.Errorf("mark upload auto_published: %w", err)
+		}
 		if err := enqueue(ctx, tx); err != nil {
 			return fmt.Errorf("enqueue publish: %w", err)
 		}
-		return insertAudit(ctx, tx, AuditEntry{AdminID: adminID, Action: "upload.publish.request", Target: target("upload", id)})
+		return insertAudit(ctx, tx, AuditEntry{AdminID: adminID, Action: action, Target: target("upload", id)})
 	})
 }
