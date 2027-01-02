@@ -78,7 +78,7 @@ func (b *Browser) start(ctx context.Context) (context.Context, error) {
 
 	// The browser outlives this call; only the start is bounded.
 	done := make(chan error, 1)
-	go func() { done <- chromedp.Run(browserCtx) }()
+	go func() { done <- chromedp.Do(browserCtx) }()
 	select {
 	case err := <-done:
 		if err != nil {
@@ -122,35 +122,7 @@ func (b *Browser) Capture(ctx context.Context, html []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	tab, closeTab := chromedp.NewContext(browserCtx)
-	defer closeTab()
-	// The tab follows the caller's deadline and cancellation.
-	stop := context.AfterFunc(ctx, closeTab)
-	defer stop()
-
-	// Nothing is loaded from the network: the document is set from memory,
-	// so every request the tab makes (an image, a font, a link) is refused.
-	chromedp.ListenTarget(tab, func(ev any) {
-		if e, ok := ev.(*fetch.EventRequestPaused); ok {
-			go func() { _ = chromedp.Run(tab, fetch.FailRequest(e.RequestID, network.ErrorReasonBlockedByClient)) }()
-		}
-	})
-
-	var png []byte
-	err = chromedp.Run(tab,
-		fetch.Enable(),
-		chromedp.EmulateViewport(Width, initialHeight),
-		chromedp.Navigate("about:blank"),
-		chromedp.ActionFunc(func(ctx context.Context) error {
-			tree, err := page.GetFrameTree().Do(ctx)
-			if err != nil {
-				return err
-			}
-			return page.SetDocumentContent(tree.Frame.ID, string(html)).Do(ctx)
-		}),
-		// Quality 100 asks for a PNG of the full page.
-		chromedp.FullScreenshot(&png, 100),
-	)
+	png, err := captureTab(ctx, browserCtx, html)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			err = errors.Join(err, ctxErr)
@@ -158,6 +130,62 @@ func (b *Browser) Capture(ctx context.Context, html []byte) ([]byte, error) {
 		// A browser that failed once may be gone: start a new one next time.
 		b.reset(browserCtx)
 		return nil, fmt.Errorf("capture page: %w", err)
+	}
+	return png, nil
+}
+
+// captureTab captures html in a new tab of the browser and closes the tab.
+func captureTab(ctx, browserCtx context.Context, html []byte) ([]byte, error) {
+	tab, closeTab := chromedp.NewContext(browserCtx)
+	defer closeTab()
+	// The tab follows the caller's deadline and cancellation.
+	stop := context.AfterFunc(ctx, closeTab)
+	defer stop()
+
+	// Open the (blank) tab before listening to it.
+	if err := chromedp.Do(tab); err != nil {
+		return nil, fmt.Errorf("open tab: %w", err)
+	}
+	// Nothing is loaded from the network: the document is set from memory,
+	// so every request the tab makes (an image, a font, a link) is refused.
+	// The listener can neither block nor run commands, hence the goroutine;
+	// it ends with the tab at the latest. A request that could not be refused
+	// stays paused, so it does not go out either.
+	err := chromedp.Listen(tab, func(ev any) {
+		e, ok := ev.(*fetch.EventRequestPaused)
+		if !ok {
+			return
+		}
+		go func() {
+			_, _ = chromedp.Call(tab, fetch.FailRequest, fetch.FailRequestParams{
+				RequestID:   e.RequestID,
+				ErrorReason: network.ErrorReasonBlockedByClient,
+			})
+		}()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("listen to requests: %w", err)
+	}
+	if _, err := chromedp.Call(tab, fetch.Enable, fetch.EnableParams{}); err != nil {
+		return nil, fmt.Errorf("intercept requests: %w", err)
+	}
+	if err := chromedp.Do(tab, chromedp.EmulateViewport(Width, initialHeight), chromedp.Navigate("about:blank")); err != nil {
+		return nil, fmt.Errorf("prepare tab: %w", err)
+	}
+	tree, err := chromedp.Call(tab, page.GetFrameTree, struct{}{})
+	if err != nil {
+		return nil, fmt.Errorf("get frame: %w", err)
+	}
+	if _, err := chromedp.Call(tab, page.SetDocumentContent, page.SetDocumentContentParams{
+		FrameID: tree.FrameTree.Frame.ID,
+		HTML:    string(html),
+	}); err != nil {
+		return nil, fmt.Errorf("set document: %w", err)
+	}
+	// Quality 100 asks for a PNG of the full page.
+	png, err := chromedp.Run(tab, chromedp.FullScreenshot(100))
+	if err != nil {
+		return nil, fmt.Errorf("take screenshot: %w", err)
 	}
 	return png, nil
 }
