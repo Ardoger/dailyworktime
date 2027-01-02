@@ -83,6 +83,18 @@ describe('UploadPage', () => {
     expect(again.nativeElement.querySelector('.alert-success')).toBeNull();
   }));
 
+  it('tells apart an upload published automatically in the recent list', fakeAsync(() => {
+    service.list.and.resolveTo([
+      { ...summary('published'), id: 1, auto_published: true },
+      { ...summary('published'), id: 2 },
+    ]);
+    fixture.detectChanges();
+    flushMicrotasks();
+    fixture.detectChanges();
+    const badges = Array.from(el.querySelectorAll('tbody .badge')).map((b) => b.textContent?.trim());
+    expect(badges).toEqual(['Publicado (automático)', 'Publicada']);
+  }));
+
   it('shows no success notice when nothing was published', fakeAsync(() => {
     fixture.detectChanges();
     flushMicrotasks();

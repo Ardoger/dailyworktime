@@ -20,6 +20,7 @@ describe('RulesPage', () => {
       am_from: 7,
       am_to: 11,
       include_inactive_zones: false,
+      auto_publish: true,
     },
     mutators: [{ id: 1, code: 'descarga', name: 'Descarga', color_hex: '#FFA500', entry_offset_min: -30, active: true, sort_order: 1 }],
     statuses: [
@@ -131,7 +132,19 @@ describe('RulesPage', () => {
     box.dispatchEvent(new Event('change'));
     button('Guardar publicación').click();
     await settle();
-    expect(service.saveSettings).toHaveBeenCalledWith({ include_inactive_zones: true });
+    expect(service.saveSettings).toHaveBeenCalledWith({ include_inactive_zones: true, auto_publish: true });
+  });
+
+  it('has the auto-publish checkbox, on by default, with its help text, and saves it', async () => {
+    const box = el.querySelector<HTMLInputElement>('#auto-publish')!;
+    expect(box.checked).toBeTrue();
+    expect(el.textContent).toContain('Publicar automáticamente si no hay pendientes');
+    expect(el.textContent).toContain('Al terminar de leer la imagen se publica sola solo si se leyó completa, sin pendientes en rojo ni celdas de baja confianza.');
+    box.checked = false;
+    box.dispatchEvent(new Event('change'));
+    button('Guardar publicación').click();
+    await settle();
+    expect(service.saveSettings).toHaveBeenCalledWith({ include_inactive_zones: false, auto_publish: false });
   });
 
   it('saves the entries of the week', async () => {

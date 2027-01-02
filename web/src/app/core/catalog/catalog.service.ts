@@ -55,6 +55,11 @@ export class CatalogService {
     this.zones.update((list) => list.map((x) => (x.id === id ? out : x)));
   }
 
+  async deleteZone(id: number): Promise<void> {
+    await firstValueFrom(this.api.delete<void>(`/admin/zones/${id}`));
+    this.zones.update((list) => list.filter((x) => x.id !== id));
+  }
+
   async createEmployee(e: EmployeeInput): Promise<void> {
     const out = await firstValueFrom(this.api.post<Employee>('/admin/employees', e));
     this.employees.update((list) => [...list, out]);
@@ -63,5 +68,10 @@ export class CatalogService {
   async updateEmployee(id: number, e: EmployeeInput): Promise<void> {
     const out = await firstValueFrom(this.api.put<Employee>(`/admin/employees/${id}`, e));
     this.employees.update((list) => list.map((x) => (x.id === id ? out : x)));
+  }
+
+  async deleteEmployee(id: number): Promise<void> {
+    await firstValueFrom(this.api.delete<void>(`/admin/employees/${id}`));
+    this.employees.update((list) => list.filter((x) => x.id !== id));
   }
 }

@@ -5,7 +5,7 @@ import { Router, provideRouter } from '@angular/router';
 import { ApiError } from '../../core/api/api-error';
 import { CatalogService } from '../../core/catalog/catalog.service';
 import { PublishNoticeService } from '../../core/uploads/publish-notice.service';
-import { UploadDetail, UploadsService } from '../../core/uploads/uploads.service';
+import { LOW_CONFIDENCE, UploadDetail, UploadsService } from '../../core/uploads/uploads.service';
 import { ReviewPage } from './review.page';
 
 const HOSTILE = '<img src="x" onerror="alert(1)">Ana';
@@ -142,6 +142,38 @@ describe('ReviewPage', () => {
     expect(button('Publicar').disabled).toBeFalse();
   });
 
+  it('highlights the whole row of a proposal and not the ignored one', async () => {
+    expect(el.querySelector('tr.proposal')?.textContent).toContain('Nombre nuevo');
+    expect(el.querySelector('tr.zone-row.proposal')).toBeNull();
+
+    const d = detail({ conflicts: [] });
+    d.rows[1].ignored = true;
+    uploads.get.and.resolveTo(d);
+    await (fixture.componentInstance as unknown as { load(): Promise<void> }).load();
+    await settle();
+    expect(el.querySelector('tr.ignored')).not.toBeNull();
+    expect(el.querySelector('tr.proposal')).toBeNull();
+  });
+
+  it('highlights a new zone row but not a known one, with the highlight background visible', async () => {
+    const d = detail({ conflicts: [] });
+    d.rows.unshift({ ...d.rows[0], row: 2, raw_name: 'Zona nueva', zone_name: 'Zona nueva', zone_id: null, proposal: 'new_zone' });
+    uploads.get.and.resolveTo(d);
+    await (fixture.componentInstance as unknown as { load(): Promise<void> }).load();
+    await settle();
+
+    const zones = Array.from(el.querySelectorAll('tr.zone-row'));
+    const fresh = zones.find((r) => r.textContent?.includes('Zona nueva'))!;
+    const known = zones.find((r) => !r.textContent?.includes('Zona nueva'))!;
+    expect(fresh.classList).toContain('proposal');
+    expect(known.classList).not.toContain('proposal');
+
+    const bg = (node: Element | null) => getComputedStyle(node!).backgroundColor;
+    const employeeCell = el.querySelector('tr.proposal:not(.zone-row) > td:not(.low):not(.edited)');
+    expect(bg(fresh.querySelector('th'))).toBe(bg(employeeCell));
+    expect(bg(fresh.querySelector('th'))).not.toBe(bg(known.querySelector('th')));
+  });
+
   it('shows the rows of active zones as usual', () => {
     expect(el.querySelector('tr.ignored')).toBeNull();
     expect(el.textContent).not.toContain('No se publica (zona inactiva)');
@@ -202,6 +234,15 @@ describe('ReviewPage', () => {
       await settle();
     }
   }
+
+  it('marks a week published automatically, and keeps the low confidence threshold of the server', async () => {
+    expect(el.querySelector('[data-testid="auto-published"]')).toBeNull();
+    expect(LOW_CONFIDENCE).toBe(0.5); // review.LowConfidence in Go decides the automatic publication
+    uploads.get.and.resolveTo(detail({ status: 'published', auto_published: true }));
+    await (fixture.componentInstance as unknown as { load(): Promise<void> }).load();
+    await settle();
+    expect(el.querySelector('[data-testid="auto-published"]')?.textContent).toContain('Publicado (automático)');
+  });
 
   it('shows a blocking, accessible loading state right after confirming', async () => {
     uploads.publish.and.returnValue(new Promise(() => undefined));
