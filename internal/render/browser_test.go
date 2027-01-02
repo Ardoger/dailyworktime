@@ -15,7 +15,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
@@ -160,11 +159,9 @@ func TestCaptureAfterClose(t *testing.T) {
 		if process == nil {
 			t.Fatal("no browser process")
 		}
+		ended := processEnded(t, process.Pid)
 		b.Close()
-		waitFor(t, "the browser process to end", func() bool {
-			// Signal 0 only probes: done once the process has been waited for.
-			return errors.Is(process.Signal(syscall.Signal(0)), os.ErrProcessDone)
-		})
+		waitFor(t, "the browser process to end", ended)
 		waitFor(t, "the goroutines to end", func() bool { return runtime.NumGoroutine() <= before })
 	}
 }
