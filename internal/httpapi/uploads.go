@@ -154,7 +154,7 @@ func readUploadFile(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 			break
 		}
 		if err != nil {
-			return nil, uploadReadFailed(w, r, err)
+			return nil, uploadReadFailed(w, r, err, msgUploadForm)
 		}
 		if part.FormName() != "file" || found {
 			_ = part.Close()
@@ -165,7 +165,7 @@ func readUploadFile(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 		data, err = io.ReadAll(io.LimitReader(part, MaxUploadBytes+1))
 		_ = part.Close()
 		if err != nil {
-			return nil, uploadReadFailed(w, r, err)
+			return nil, uploadReadFailed(w, r, err, msgUploadForm)
 		}
 		if int64(len(data)) > MaxUploadBytes {
 			writeError(w, http.StatusRequestEntityTooLarge, msgUploadTooLarge)
@@ -179,15 +179,16 @@ func readUploadFile(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 	return data, true
 }
 
-// uploadReadFailed answers a broken or oversized body; it always returns false.
-func uploadReadFailed(w http.ResponseWriter, r *http.Request, err error) bool {
+// uploadReadFailed answers an oversized body or, with formMsg, a broken one;
+// it always returns false.
+func uploadReadFailed(w http.ResponseWriter, r *http.Request, err error, formMsg string) bool {
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) {
 		writeError(w, http.StatusRequestEntityTooLarge, msgUploadTooLarge)
 		return false
 	}
 	slog.InfoContext(r.Context(), "invalid multipart body", "path", r.URL.Path, "error", err)
-	badRequest(w, msgUploadForm)
+	badRequest(w, formMsg)
 	return false
 }
 

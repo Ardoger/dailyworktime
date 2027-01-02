@@ -79,7 +79,8 @@ func securityHeaders(https bool) func(http.Handler) http.Handler {
 			h.Set("X-Content-Type-Options", "nosniff")
 			h.Set("X-Frame-Options", "DENY")
 			h.Set("Referrer-Policy", referrerPolicy(r.URL.Path))
-			h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
+			// The camera is for the SKU section: barcode reader and photos.
+			h.Set("Permissions-Policy", "camera=(self),microphone=(), geolocation=(), payment=()")
 			// same-origin-allow-popups instead of same-origin: /entrar opens
 			// the oauth.telegram.org popup, which answers through its opener;
 			// other sites still cannot hold a reference to this window.

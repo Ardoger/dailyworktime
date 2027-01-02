@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -48,7 +49,7 @@ type Deps struct {
 	CSRFKey []byte
 	// Jobs enqueues the extraction of each upload and Storage is STORAGE_DIR,
 	// where the originals are saved; with Config they enable
-	// /api/admin/uploads.
+	// /api/admin/uploads. Storage also holds the photos of /api/skus.
 	Jobs    Enqueuer
 	Storage *os.Root
 	// Renders serves the PNG and ZIP downloads of the published weeks; nil
@@ -65,6 +66,8 @@ type Deps struct {
 	Telegram TelegramLogin
 	// UploadLimit is uploads per hour and admin; 0 uses the default.
 	UploadLimit int
+	// SKULimit is product captures per hour and person; 0 uses the default.
+	SKULimit int
 	// TrustedProxies may set X-Forwarded-For (TRUSTED_PROXY).
 	TrustedProxies []netip.Prefix
 	// APILimit and LoginLimit are requests per minute; 0 uses the defaults.
@@ -81,6 +84,8 @@ const (
 	RolePublic Role = iota + 1
 	RoleAdmin
 	RoleEmployee
+	// RoleAuthenticated is any signed-in caller, employee or admin.
+	RoleAuthenticated
 )
 
 func (r Role) String() string {
@@ -91,6 +96,8 @@ func (r Role) String() string {
 		return "admin"
 	case RoleEmployee:
 		return "employee"
+	case RoleAuthenticated:
+		return "authenticated"
 	}
 	return fmt.Sprintf("Role(%d)", int(r))
 }
@@ -216,6 +223,16 @@ func NewRouter(d Deps) http.Handler {
 			}
 			me.routes(r)
 		})
+		group(api, "/skus", RoleAuthenticated, func(r chi.Router) {
+			if d.Config == nil || d.Auth == nil || d.Storage == nil {
+				return
+			}
+			(&skusAPI{
+				st: d.Config, auth: d.Auth, storage: d.Storage, now: now, logger: d.Logger,
+				svc:     intake.NewSKUs(d.Config, d.Storage, now, d.Logger),
+				perHour: newLimiter(limit(d.SKULimit, DefaultSKULimit), time.Hour, now),
+			}).routes(r)
+		})
 	})
 	return r
 }
@@ -224,20 +241,22 @@ func NewRouter(d Deps) http.Handler {
 // parent without a prefix). It panics without a valid role, so a route can
 // never be registered without saying who may call it.
 func group(r chi.Router, prefix string, role Role, routes func(chi.Router)) {
-	if role < RolePublic || role > RoleEmployee {
+	if role < RolePublic || role > RoleAuthenticated {
 		panic(fmt.Sprintf("httpapi: route group %q declared without a valid role (%s)", prefix, role))
 	}
 	register := func(g chi.Router) {
 		g.Use(requireRole(role))
-		if routes != nil {
-			routes(g)
-		}
 		if prefix != "" {
 			// Unknown paths under a protected prefix go through the role
 			// check too, so they answer 401 and do not reveal what exists.
+			// They go first: HandleFunc takes every method of its pattern,
+			// so declared last it would replace a route on "/".
 			g.NotFound(notFound)
 			g.HandleFunc("/", notFound)
 			g.HandleFunc("/*", notFound)
+		}
+		if routes != nil {
+			routes(g)
 		}
 	}
 	if prefix == "" {
@@ -254,9 +273,14 @@ func requireRole(role Role) func(http.Handler) http.Handler {
 	if role == RolePublic {
 		return func(next http.Handler) http.Handler { return next }
 	}
-	subject := store.SubjectAdmin
-	if role == RoleEmployee {
-		subject = store.SubjectEmployee
+	var subjects []string // none: a role missing here lets nobody through
+	switch role {
+	case RoleAdmin:
+		subjects = []string{store.SubjectAdmin}
+	case RoleEmployee:
+		subjects = []string{store.SubjectEmployee}
+	case RoleAuthenticated:
+		subjects = []string{store.SubjectAdmin, store.SubjectEmployee}
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -264,7 +288,7 @@ func requireRole(role Role) func(http.Handler) http.Handler {
 			switch {
 			case !ok:
 				writeError(w, http.StatusUnauthorized, msgUnauthorized)
-			case sess.Subject != subject:
+			case !slices.Contains(subjects, sess.Subject):
 				writeError(w, http.StatusForbidden, msgForbidden)
 			default:
 				next.ServeHTTP(w, r)

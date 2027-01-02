@@ -28,7 +28,7 @@ Definidas en `internal/config/config.go`; ejemplo comentado en `.env.example`. L
 | `MIGRATE_DATABASE_URL` | Dueño del esquema para `migrate`; vacío usa `DATABASE_URL`. |
 | `HTTP_ADDR` | Dirección de escucha (por defecto `127.0.0.1:8080`). |
 | `PUBLIC_URL` | URL pública; `https://` activa HSTS y la cookie `__Host-`; obligatoria con `SMTP_HOST`. |
-| `STORAGE_DIR` | Originales y PNG (por defecto `storage`). |
+| `STORAGE_DIR` | Originales (`uploads/`), PNG (`renders/`) y fotos de productos (`skus/`); por defecto `storage`. |
 | `SESSION_SECRET` | Mínimo 32 caracteres; firma el `XSRF-TOKEN`. |
 | `TRUSTED_PROXY` | IP o CIDR (separados por coma) del proxy cuyo `X-Forwarded-For` se acepta. |
 | `TEXT_READER` | `ocr` (por defecto) o `claude`. |
@@ -61,6 +61,7 @@ Todo cuelga de `/api`. Sesión por cookie; las peticiones que mutan llevan `X-XS
   `/admin/config/statuses`, `/admin/zones` y `/admin/employees`. `DELETE /api/admin/zones/{id}` y
   `DELETE /api/admin/employees/{id}` eliminan solo registros sin historial publicado; si tienen referencias responden 409.
 - Colaborador: `GET /me/schedule?week=current|next` y `GET /me/schedule.png` (este último solo con el render activo).
+- SKU (colaborador o admin): `GET /skus?q={sku}`, `GET /skus/{sku}/history`, `GET /skus/{id}/photo` y `POST /skus`.
 - Sin sesión `401`; con otro rol `403`.
 
 ## PWA
@@ -242,6 +243,27 @@ go run ./cmd/dailyworktime admin set-telegram ana@example.org 123456789
 - `GET /api/admin/uploads` lista las 20 últimas y `GET /api/admin/uploads/{id}` da estado, semana y error.
 - `serve` arranca los workers de River y, al apagarse, les da el tiempo restante del apagado ordenado; los que no
   terminan se reintentan en el siguiente arranque. River UI no se incluye.
+
+## SKU: precios y fotos de productos
+
+Cada captura (SKU, precio, foto, fecha y quién la guardó) es una fila nueva de `sku_entries` (migración 00014): nada se
+sobrescribe. Las cuatro rutas piden sesión de colaborador activo o de admin.
+
+- `GET /api/skus?q={sku}` responde `{"latest", "history_count"}`: la captura más reciente y el total de capturas del SKU;
+  `404` si no hay ninguna. `GET /api/skus/{sku}/history` responde `{"items"}` con las 50 más recientes. Cada captura lleva
+  `id`, `sku`, `price` (texto con 2 decimales), `saved_by`, `created_at`, `photo_url` y `age_status` (`today`, `yesterday`
+  u `older`, por día natural en la zona horaria de las reglas).
+- `GET /api/skus/{id}/photo` entrega la foto optimizada (JPEG); `{id}` es el de la captura, no el SKU.
+- `POST /api/skus` (multipart con `sku`, `price` y `photo`, una vez cada uno; cualquier otro campo responde `400`) guarda
+  una captura y responde `201` con ella. SKU: de 1 a 32 dígitos. Precio: de 0 a 9999999999.99, con punto y máximo 2
+  decimales. Foto: PNG, JPEG o WebP por contenido, máximo 10 MB, 8000 píxeles por lado y 32 megapíxeles (`413`; otro
+  tipo, `415`). Lleva `X-XSRF-TOKEN` como toda escritura y admite 60 capturas por hora y persona (`429` con `Retry-After`).
+- El autor sale siempre de la sesión. `saved_by` es el nombre del colaborador y se conserva aunque se elimine; las
+  capturas de un admin dicen «Administrador» (su correo no se muestra) y quedan en `audit_log` como `sku.create`.
+- La foto se reduce a 1280 píxeles como máximo por lado, se endereza según su orientación EXIF, se aplana sobre blanco y se
+  guarda como JPEG sin metadatos en `STORAGE_DIR/skus/` con un nombre aleatorio. Si la captura no se puede guardar en la
+  base, la foto se borra. El respaldo de `deploy/backup/backup.sh` copia todo el volumen de `STORAGE_DIR`, así que incluye
+  esta carpeta.
 
 ## Lectura del texto con OCR local (por defecto)
 
