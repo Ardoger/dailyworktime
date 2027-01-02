@@ -385,7 +385,7 @@ En Windows, `scripts/verify.ps1` corre la suite completa del proyecto.
 
 `.github/workflows/ci.yml` corre en cada PR, en cada push a `main` y una vez por semana, con el token en solo lectura:
 
-- `go`: `gofmt -l .` (falla si lista archivos), `go mod tidy` (falla si cambian `go.mod` o `go.sum`), build, vet, tests con PostgreSQL 17, `gosec` y `govulncheck`.
+- `go`: `gofmt -l .` (falla si lista archivos), `go mod tidy` (falla si cambian `go.mod` o `go.sum`), build, vet, tests con PostgreSQL 17 y el Chrome del runner (capturas de `internal/render`), `gosec` y `govulncheck`.
 - `web`: `npm ci`, build, tests con ChromeHeadless, `npm audit --omit=dev --audit-level=high` y `knip` (`web/knip.json`).
 - `secrets`: `gitleaks` sobre todo el historial.
 - `docker`: construye la imagen para `linux/amd64` y `linux/arm64` con QEMU y Buildx **sin publicarla**; con la de

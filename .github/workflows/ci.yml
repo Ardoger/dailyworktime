@@ -58,7 +58,15 @@ jobs:
           git diff --exit-code go.mod go.sum
       - run: go build ./...
       - run: go vet ./...
-      - run: go test ./... -count=1
+      # The capture tests of internal/render run with the runner's Chrome (they skip without
+      # CHROMIUM_PATH). Its sandbox needs user namespaces, which the runner image may restrict:
+      # wrap it with --no-sandbox (throwaway CI VM only). exec keeps the control pipe on
+      # descriptors 3 and 4 and the process ID that chromedp stops.
+      - name: go test
+        run: |
+          printf '#!/bin/sh\nexec "%s" --no-sandbox "$@"\n' "$(command -v google-chrome)" > "$RUNNER_TEMP/chrome-nosandbox"
+          chmod +x "$RUNNER_TEMP/chrome-nosandbox"
+          CHROMIUM_PATH="$RUNNER_TEMP/chrome-nosandbox" go test ./... -count=1
       # No rules are excluded: G201/G202 (SQL built by string formatting) must stay clean.
       - name: gosec
         run: go run github.com/securego/gosec/v2/cmd/gosec@latest ./...
