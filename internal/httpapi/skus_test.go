@@ -112,6 +112,14 @@ func (e *skuEnv) photos() int {
 	return len(entries)
 }
 
+// sameSKUEntry compares decoded entries; == would also compare the pointers
+// to the time zones of their dates.
+func sameSKUEntry(a, b skuEntryJSON) bool {
+	same := a.CreatedAt.Equal(b.CreatedAt)
+	a.CreatedAt, b.CreatedAt = time.Time{}, time.Time{}
+	return same && a == b
+}
+
 func TestSKUCreateLookupHistoryAndPhoto(t *testing.T) {
 	env := newSKUEnv(t, nil)
 	now := env.clock.Now()
@@ -131,6 +139,10 @@ func TestSKUCreateLookupHistoryAndPhoto(t *testing.T) {
 	if byEmp.SKU != testSKU || byEmp.Price != "22.50" || byEmp.SavedBy != "Andrea" || byEmp.AgeStatus != ageToday || !byEmp.CreatedAt.Equal(now) {
 		t.Errorf("employee entry = %+v", byEmp)
 	}
+	// The date is written in the business time zone, whatever the server's.
+	if want := `"created_at":"2026-12-15T10:00:00-06:00"`; !strings.Contains(rec.Body.String(), want) {
+		t.Errorf("entry lacks %s: %s", want, rec.Body.String())
+	}
 	if strings.Contains(rec.Body.String(), ".jpg") {
 		t.Errorf("response leaks the file path: %s", rec.Body.String())
 	}
@@ -144,7 +156,7 @@ func TestSKUCreateLookupHistoryAndPhoto(t *testing.T) {
 	for who, token := range map[string]string{"employee": env.empToken, "admin": env.token} {
 		rec := env.get(skusPath+"?q="+testSKU, token)
 		env.want(rec, http.StatusOK)
-		if got := decodeBody[skuLookupJSON](t, rec); got.HistoryCount != 4 || got.Latest != byAdmin {
+		if got := decodeBody[skuLookupJSON](t, rec); got.HistoryCount != 4 || !sameSKUEntry(got.Latest, byAdmin) {
 			t.Errorf("%s lookup = %+v", who, got)
 		}
 
@@ -155,7 +167,7 @@ func TestSKUCreateLookupHistoryAndPhoto(t *testing.T) {
 		for _, it := range items {
 			ages = append(ages, it.AgeStatus)
 		}
-		if got := strings.Join(ages, ","); got != "today,today,yesterday,older" || items[1] != byEmp {
+		if got := strings.Join(ages, ","); got != "today,today,yesterday,older" || !sameSKUEntry(items[1], byEmp) {
 			t.Errorf("%s history = %+v", who, items)
 		}
 

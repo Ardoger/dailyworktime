@@ -1,0 +1,108 @@
+<div class="sku">
+  <h1>SKU</h1>
+
+  <form class="search" role="search" (submit)="search($event, field)" novalidate>
+    <label for="sku-term">Número de SKU</label>
+    <div class="search-row">
+      <input
+        #field
+        id="sku-term"
+        class="input"
+        type="text"
+        inputmode="numeric"
+        pattern="[0-9]*"
+        maxlength="32"
+        autocomplete="off"
+        enterkeyhint="search"
+        placeholder="Solo números"
+        [value]="term()"
+        (input)="onTerm($event)"
+      />
+      <button type="submit" class="btn btn-primary">
+        <i class="simple-icon-magnifier" aria-hidden="true"></i> Buscar
+      </button>
+    </div>
+  </form>
+
+  @if (error()) {
+    <div class="alert alert-danger" role="alert">{{ error() }}</div>
+  }
+
+  @if (loading()) {
+    <p class="text-muted" role="status">Buscando…</p>
+  } @else if (latest(); as e) {
+    <section class="card" aria-labelledby="sku-found" data-testid="result">
+      <ng-container [ngTemplateOutlet]="photo" [ngTemplateOutletContext]="{ $implicit: e }" />
+      <h2 id="sku-found">SKU {{ e.sku }}</h2>
+      <ng-container [ngTemplateOutlet]="details" [ngTemplateOutletContext]="{ $implicit: e }" />
+      @if (e.age_status === 'older') {
+        <p class="price-warning" role="note">Quizá cambió el precio</p>
+      }
+      <div class="options">
+        @if (coppel()) {
+          <a class="btn btn-primary" data-testid="coppel" target="_blank" rel="noopener noreferrer" [href]="coppel()">
+            Ver en Coppel<span class="visually-hidden"> (se abre en otra pestaña)</span>
+          </a>
+        }
+        <a class="btn btn-outline-primary" data-testid="new-price" [routerLink]="['/sku/agregar', e.sku]">
+          Registrar precio nuevo
+        </a>
+        @if (historyCount() > 1) {
+          <button
+            type="button"
+            class="btn"
+            data-testid="history-toggle"
+            [attr.aria-expanded]="previous() !== null"
+            [disabled]="loadingHistory()"
+            (click)="toggleHistory()"
+          >
+            {{ loadingHistory() ? 'Cargando…' : previous() ? 'Ocultar datos anteriores' : 'Ver datos anteriores' }}
+          </button>
+        }
+      </div>
+      @if (historyError()) {
+        <div class="alert alert-danger" role="alert">{{ historyError() }}</div>
+      }
+    </section>
+
+    @if (previous(); as items) {
+      <section class="card" aria-labelledby="sku-previous" data-testid="history">
+        <h2 id="sku-previous">Datos anteriores</h2>
+        <ol class="history">
+          @for (p of items; track p.id) {
+            <li>
+              <ng-container [ngTemplateOutlet]="photo" [ngTemplateOutletContext]="{ $implicit: p }" />
+              <div><ng-container [ngTemplateOutlet]="details" [ngTemplateOutletContext]="{ $implicit: p }" /></div>
+            </li>
+          }
+        </ol>
+        @if (truncated()) {
+          <p class="form-hint">Hay {{ historyCount() }} registros; aquí están solo los más recientes.</p>
+        }
+      </section>
+    }
+  } @else if (missing()) {
+    <section class="card" role="status" data-testid="missing">
+      <p>El SKU <strong>{{ missing() }}</strong> no está registrado. ¿Quieres agregarlo?</p>
+      <a class="btn btn-primary" [routerLink]="['/sku/agregar', missing()]">Agregar</a>
+    </section>
+  }
+</div>
+
+<ng-template #photo let-e>
+  @if (photoBroken(e)) {
+    <p class="photo no-photo">Foto no disponible</p>
+  } @else {
+    <img class="photo" loading="lazy" [src]="e.photo_url" [alt]="'Foto del SKU ' + e.sku + ' del ' + when(e)" (error)="onPhotoError(e)" />
+  }
+</ng-template>
+
+<ng-template #details let-e>
+  <p class="chips">
+    <span [class]="'chip age-' + e.age_status" data-testid="price">
+      {{ age(e).price }}: <strong>${{ e.price | number: '1.2-2' }}</strong>
+    </span>
+    <span [class]="'chip age-' + e.age_status" data-testid="date">{{ age(e).date }}, {{ when(e) }}</span>
+  </p>
+  <p class="saved-by">Guardado por <strong>{{ e.saved_by }}</strong></p>
+</ng-template>

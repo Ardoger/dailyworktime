@@ -148,6 +148,15 @@ html.theme-dark {
   --color-sidebar-active: #ffffff;
 }
 
+// Age of a price (SKU section): blue, yellow and red in every palette and mode. Solid chips whose text
+// passes WCAG AA on them, whatever the surface behind.
+:root {
+  @each $age, $c in (today: #1d5fbf, yesterday: #f5c518, older: #b3261e) {
+    --color-age-#{$age}: #{$c};
+    --color-age-#{$age}-contrast: #{on-color($c)};
+  }
+}
+
 // Radii: Vien's rounded variant ($border-radius-rounded) for cards, pills for buttons.
 :root {
   --radius: 0.5rem;

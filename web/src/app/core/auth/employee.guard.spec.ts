@@ -31,9 +31,9 @@ describe('employeeGuard', () => {
     expect(TestBed.inject(Router).serializeUrl(result as UrlTree)).toBe('/entrar?volver=%2Fmi-horario');
   });
 
-  it('sends an admin to the admin home', async () => {
+  it('sends an admin to /sku', async () => {
     load.and.resolveTo({ role: 'admin', id: 1 });
     const result = await run('/mi-horario');
-    expect(TestBed.inject(Router).serializeUrl(result as UrlTree)).toBe('/inicio');
+    expect(TestBed.inject(Router).serializeUrl(result as UrlTree)).toBe('/sku');
   });
 });

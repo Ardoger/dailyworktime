@@ -20,8 +20,8 @@ interface NavItem {
 export class SidebarComponent {
   protected readonly layout = inject(LayoutService);
 
-  // The admin sections of the plan are not built yet: they all lead to the "Próximamente" page.
   protected readonly items: readonly NavItem[] = [
+    { path: '/sku', label: 'SKU', icon: 'simple-icon-tag' },
     { path: '/inicio', label: 'Inicio', icon: 'simple-icon-home' },
     { path: '/admin/subir', label: 'Subir / Revisar', icon: 'simple-icon-cloud-upload' },
     { path: '/admin/semanas', label: 'Semanas', icon: 'simple-icon-calendar' },

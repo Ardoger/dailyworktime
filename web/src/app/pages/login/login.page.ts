@@ -38,15 +38,18 @@ function telegramLogin(): TelegramLoginApi | undefined {
   return (window as TelegramWindow).Telegram?.Login;
 }
 
+/** Where everyone lands after signing in without a way back. */
+const HOME = '/sku';
+
 /** Only local paths are followed after signing in, so ?volver= cannot send the user to another site. */
-function safeReturn(url: string, home: string): string {
+function safeReturn(url = ''): string {
   if (!url.startsWith('/') || url.startsWith('//') || url.startsWith('/\\') || url.startsWith('/entrar')) {
-    return home;
+    return HOME;
   }
   return url;
 }
 
-/** /entrar: employees sign in with Telegram, admins with email and password; each lands on its home. */
+/** /entrar: employees sign in with Telegram, admins with email and password; both land on the SKU section. */
 @Component({
   selector: 'app-login-page',
   imports: [ReactiveFormsModule, RouterLink],
@@ -139,7 +142,7 @@ export class LoginPage {
     this.telegramError.set('');
     try {
       await this.session.loginTelegram(user);
-      await this.router.navigateByUrl('/mi-horario');
+      await this.router.navigateByUrl(safeReturn(this.volver()));
     } catch (e: unknown) {
       const err = toApiError(e);
       if (err.status === 403) {
@@ -171,8 +174,8 @@ export class LoginPage {
     this.error.set('');
     const { email, password } = this.form.getRawValue();
     try {
-      const me = await this.session.login(email, password);
-      await this.router.navigateByUrl(safeReturn(this.volver() ?? '', me.role === 'employee' ? '/mi-horario' : '/inicio'));
+      await this.session.login(email, password);
+      await this.router.navigateByUrl(safeReturn(this.volver()));
     } catch (e: unknown) {
       const err = toApiError(e);
       if (err.status === 401) {

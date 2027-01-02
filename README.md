@@ -42,8 +42,8 @@ Definidas en `internal/config/config.go`; ejemplo comentado en `.env.example`. L
 
 ## Rutas de la web
 
-`/entrar`, `/recuperar` y `/restablecer` (públicas), `/mi-horario` (colaborador), `/inicio` (admin) y, de admin,
-`/admin/reglas`, `/admin/subir`, `/admin/revision/:id`, `/admin/semanas`, `/admin/semana/:start`,
+`/entrar`, `/recuperar` y `/restablecer` (públicas), `/sku` y `/sku/agregar/:sku` (colaborador y admin; `/sku` es la
+pantalla principal tras entrar), `/mi-horario` (colaborador), `/inicio` (admin) y, de admin, `/admin/reglas`, `/admin/subir`, `/admin/revision/:id`, `/admin/semanas`, `/admin/semana/:start`,
 `/admin/colaboradores` y `/proximamente/:section`. Detalle de la app: `web/CLAUDE.md`.
 
 ## API (resumen)
@@ -67,10 +67,10 @@ Todo cuelga de `/api`. Sesión por cookie; las peticiones que mutan llevan `X-XS
 ## PWA
 
 La app se compila con service worker (`web/ngsw-config.json`, solo en builds de producción) y
-`manifest.webmanifest` (`start_url` `/mi-horario`, `display` `standalone`). Se instala desde el navegador (Chrome/Edge:
+`manifest.webmanifest` (`start_url` `/sku`, `display` `standalone`). Se instala desde el navegador (Chrome/Edge:
 «Instalar»; iOS: «Añadir a pantalla de inicio»). El shell se precarga y las respuestas de `/api/me/schedule` se
 guardan hasta 28 días: sin red, `/mi-horario` muestra el último horario con el aviso «Sin conexión». Al cerrar sesión
-se borra esa caché.
+se borra esa caché. Los precios y fotos de `/api/skus` nunca se guardan: la sección SKU necesita conexión.
 
 ## Correo
 
@@ -274,10 +274,14 @@ SKU 517262 1299
 Cada captura (SKU, precio, foto, fecha y quién la guardó) es una fila nueva de `sku_entries` (migración 00014): nada se
 sobrescribe. Las cuatro rutas piden sesión de colaborador activo o de admin.
 
+En la web, `/sku` (con `?q={sku}`) busca por número y muestra la captura más reciente: el precio y la fecha van en azul si
+son de hoy, en amarillo si son de ayer y en rojo, con el aviso «Quizá cambió el precio», si son más viejos. Desde ahí se
+ven los datos anteriores, la página del producto en Coppel y el alta (`/sku/agregar/:sku`) de un SKU nuevo o de otro precio.
+
 - `GET /api/skus?q={sku}` responde `{"latest", "history_count"}`: la captura más reciente y el total de capturas del SKU;
   `404` si no hay ninguna. `GET /api/skus/{sku}/history` responde `{"items"}` con las 50 más recientes. Cada captura lleva
   `id`, `sku`, `price` (texto con 2 decimales), `saved_by`, `created_at`, `photo_url` y `age_status` (`today`, `yesterday`
-  u `older`, por día natural en la zona horaria de las reglas).
+  u `older`, por día natural); la fecha y la antigüedad usan la zona horaria de las reglas.
 - `GET /api/skus/{id}/photo` entrega la foto optimizada (JPEG); `{id}` es el de la captura, no el SKU.
 - `POST /api/skus` (multipart con `sku`, `price` y `photo`, una vez cada uno; cualquier otro campo responde `400`) guarda
   una captura y responde `201` con ella. SKU: de 1 a 32 dígitos. Precio: de 0 a 9999999999.99, con punto y máximo 2

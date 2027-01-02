@@ -1,13 +1,15 @@
 <div class="shell" [class.sidebar-collapsed]="layout.sidebarCollapsed() && !layout.narrow()">
-  @if (!bare()) {
+  @if (shell() === 'admin') {
     <app-sidebar class="shell-sidebar" />
   }
   <div class="shell-main">
-    @if (!bare()) {
+    @if (shell() === 'admin') {
       <app-topnav />
+    } @else if (shell() === 'employee') {
+      <app-employee-nav />
     }
     <main class="shell-content">
-      @if (!bare()) {
+      @if (shell() === 'admin') {
         <app-page-heading />
       }
       <router-outlet />

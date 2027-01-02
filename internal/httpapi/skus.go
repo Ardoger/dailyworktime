@@ -269,8 +269,9 @@ func readSKUForm(w http.ResponseWriter, r *http.Request) (intake.SKUCapture, boo
 	return intake.SKUCapture{SKU: string(parts["sku"]), Price: string(parts["price"]), Photo: parts["photo"]}, true
 }
 
-// response converts entries, with their age in the configured time zone. When
-// it fails it has already answered 500.
+// response converts entries, with their date and age in the configured time
+// zone, so the app shows the same day the age was computed with. When it
+// fails it has already answered 500.
 func (a *skusAPI) response(w http.ResponseWriter, r *http.Request, entries ...store.SKUEntry) ([]skuEntryJSON, bool) {
 	loc, err := a.location(r.Context())
 	if err != nil {
@@ -281,7 +282,7 @@ func (a *skusAPI) response(w http.ResponseWriter, r *http.Request, entries ...st
 	out := make([]skuEntryJSON, len(entries))
 	for i, e := range entries {
 		out[i] = skuEntryJSON{
-			ID: e.ID, SKU: e.SKU, Price: e.Price, SavedBy: e.SavedBy, CreatedAt: e.CreatedAt,
+			ID: e.ID, SKU: e.SKU, Price: e.Price, SavedBy: e.SavedBy, CreatedAt: e.CreatedAt.In(loc),
 			AgeStatus: ageStatus(e.CreatedAt, now, loc),
 			PhotoURL:  "/api/skus/" + strconv.FormatInt(e.ID, 10) + "/photo",
 		}
