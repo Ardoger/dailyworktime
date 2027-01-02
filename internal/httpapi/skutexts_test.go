@@ -36,7 +36,7 @@ func TestSKUTextsInEveryResponse(t *testing.T) {
 	if e := decodeBody[skuEntryJSON](t, rec); e.Description != "Playera azul" || e.ComTitle != "" || e.Zone != "ropa" {
 		t.Errorf("created = %+v", e)
 	}
-	rec = env.putTexts(env.empToken, "756234010", " Playera  roja ", "Playera Niño\n")
+	rec = env.putTexts(env.empToken, "756234010", " Playera\xc2\xa0 roja ", "Playera Niño\n")
 	env.want(rec, http.StatusOK)
 	if got, want := decodeBody[skuProductJSON](t, rec), (skuProductJSON{"756234010", "Playera roja", "Playera Niño", "ropa"}); got != want {
 		t.Errorf("updated = %+v, want %+v", got, want)

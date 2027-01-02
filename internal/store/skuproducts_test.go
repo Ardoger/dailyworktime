@@ -117,7 +117,7 @@ func TestSKUSearchText(t *testing.T) {
 		{SKU: "2", Description: "MONTABLE azul", ComTitle: ""},
 		{SKU: "3", Description: "Crema 100% natural", ComTitle: `a_b c\d`},
 		{SKU: "4", Description: "Crema 1000 natural", ComTitle: "axb c/d"},
-		{SKU: "5", Description: "Café pingüino", ComTitle: "Façade"}, // decomposed accent
+		{SKU: "5", Description: "Cafe\xcc\x81 pingüino", ComTitle: "Façade"}, // decomposed accent
 		{SKU: "6"},
 	} {
 		if _, err := st.CreateSKUEntry(ctx, nil, store.SKUEntry{SKU: p.SKU, Price: "1", PhotoPath: "skus/x.jpg", SavedBy: "Andrea", CreatedAt: time.Now()}); err != nil {
@@ -134,7 +134,7 @@ func TestSKUSearchText(t *testing.T) {
 		"ontabl":             "1,2",
 		"electrico":          "1",
 		"ELÉCTRICO":          "1",
-		"eléctrico":    "1",
+		"ele\xcc\x81ctrico":  "1", // decomposed accent
 		"nandu":              "1",
 		"electrico rojo":     "1", // one word in each text, in any order
 		"  rojo   montable ": "1",
