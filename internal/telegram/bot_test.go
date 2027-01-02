@@ -441,12 +441,19 @@ func TestSKUByBot(t *testing.T) {
 	if got := photo(ana, "517262 $1,299.50"); got != fmt.Sprintf(msgSKUDone, "517262", "1299.50", "German") {
 		t.Errorf("employee = %q", got)
 	}
+	if _, err := e.st.UpdateSKUTexts(e.ctx, nil, "517262", "Silla montable", "Montable eléctrico"); err != nil {
+		t.Fatal(err)
+	}
 	if got := photo(adminUser, "SKU 517262 1300"); got != fmt.Sprintf(msgSKUDone, "517262", "1300.00", "Administrador") {
 		t.Errorf("admin = %q", got)
 	}
 	entries, err := e.st.SKUHistory(e.ctx, "517262", 10)
 	if err != nil || len(entries) != 2 {
 		t.Fatalf("%d entries, %v", len(entries), err)
+	}
+	// Capturing it again keeps the texts of the product.
+	if p := entries[0]; p.Description != "Silla montable" || p.ComTitle != "Montable eléctrico" || p.Zone != "5" {
+		t.Errorf("product after the second capture = %+v", p)
 	}
 	if n, _ := e.uploads(); n != 0 || e.auditCount("sku.create") != 1 {
 		t.Errorf("%d uploads, %d audited", n, e.auditCount("sku.create"))

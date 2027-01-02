@@ -61,8 +61,8 @@ Todo cuelga de `/api`. Sesión por cookie; las peticiones que mutan llevan `X-XS
   `/admin/config/statuses`, `/admin/zones` y `/admin/employees`. `DELETE /api/admin/zones/{id}` y
   `DELETE /api/admin/employees/{id}` eliminan solo registros sin historial publicado; si tienen referencias responden 409.
 - Colaborador: `GET /me/schedule?week=current|next` y `GET /me/schedule.png` (este último solo con el render activo).
-- SKU (colaborador o admin): `GET /skus?q={sku}`, `GET /skus/list?limit=3&before={cursor}`, `GET /skus/{sku}/history`,
-  `GET /skus/{id}/photo` y `POST /skus`.
+- SKU (colaborador o admin): `GET /skus?q={sku}`, `GET /skus/list?limit=3&before={cursor}&text={palabras}&zone={zona}`,
+  `GET /skus/zones`, `GET /skus/{sku}/history`, `GET /skus/{id}/photo`, `POST /skus` y `PUT /skus/{sku}/texts`.
 - Sin sesión `401`; con otro rol `403`.
 
 ## PWA
@@ -273,7 +273,16 @@ SKU 517262 1299
 ## SKU: precios y fotos de productos
 
 Cada captura (SKU, precio, foto, fecha y quién la guardó) es una fila nueva de `sku_entries` (migración 00014): nada se
-sobrescribe. Las cinco rutas piden sesión de colaborador activo o de admin.
+sobrescribe. Todas las rutas piden sesión de colaborador activo o de admin.
+
+Cada producto tiene además una sola fila en `sku_products` (migración 00016), que se crea con su primera captura, por la web o
+por el bot:
+
+- `description`: nombre del artículo, escrito a mano. `com_title`: título del producto en coppel.com; lo pega una persona, la
+  aplicación nunca consulta ese sitio. Los dos están vacíos al principio y admiten hasta 200 caracteres. Volver a capturar el
+  SKU los conserva.
+- `zone`: la calcula la base a partir del SKU y no se puede escribir. Con más de 7 dígitos es `udi` si empieza con 9 y `ropa`
+  si no; con 7 o menos es su primer dígito, de `0` a `9`. Ejemplos: 912345678 → `udi`, 756234010 → `ropa`, 5717553 → `5`.
 
 En la web, `/sku` sin búsqueda lista los productos con foto, del capturado más recientemente al más antiguo, y carga de 3 en 3
 al desplazarse (o con el botón «Cargar más»). Con `?q={sku}` busca por número y muestra la captura más reciente: el precio y la fecha van en azul si
@@ -282,15 +291,25 @@ ven los datos anteriores, la página del producto en Coppel y el alta (`/sku/agr
 
 - `GET /api/skus?q={sku}` responde `{"latest", "history_count"}`: la captura más reciente y el total de capturas del SKU;
   `404` si no hay ninguna. `GET /api/skus/{sku}/history` responde `{"items"}` con las 50 más recientes. Cada captura lleva
-  `id`, `sku`, `price` (texto con 2 decimales), `saved_by`, `created_at`, `photo_url` y `age_status` (`today`, `yesterday`
+  `id`, `sku`, `description`, `com_title`, `zone`, `price` (texto con 2 decimales), `saved_by`, `created_at`, `photo_url` y `age_status` (`today`, `yesterday`
   u `older`, por día natural); la fecha y la antigüedad usan la zona horaria de las reglas.
 - `GET /api/skus/list?limit=3&before={cursor}` responde `{"items", "next"}`: una captura por SKU, la más reciente, de la más
   nueva a la más antigua (índice de la migración 00015). `limit` va de 1 a 30 (3 por defecto) y `before` es el `next` de la
   página anterior, un cursor opaco; `next` es `null` en la última. Un parámetro inválido responde `400`. Las capturas que
   llegan entre dos páginas no repiten ni saltan otros SKU: el que se vuelve a capturar pasa al principio de la lista.
+  Dos filtros opcionales, que se combinan entre sí y se repiten en cada página:
+  - `text` (hasta 100 caracteres): todas sus palabras deben aparecer, en cualquier orden y también como parte de otra palabra,
+    en `description` o en `com_title`, sin distinguir mayúsculas ni acentos. `%`, `_` y `\` se buscan tal cual; vacío no filtra.
+  - `zone`: de `0` a `9`, `ropa` o `udi`.
+- `GET /api/skus/zones` responde `{"items": [{"zone", "total"}]}`: las zonas que tienen productos y cuántos, de `0` a `9`,
+  `ropa` y `udi`.
+- `PUT /api/skus/{sku}/texts` con `{"description", "com_title"}` sustituye los dos textos (ambos campos son obligatorios;
+  `""` lo deja vacío) y responde con `sku`, `description`, `com_title` y `zone`. Recorta y junta los espacios; más de 200
+  caracteres o caracteres de control responden `400`, y un SKU sin capturas, `404`. Lleva `X-XSRF-TOKEN` y admite 60 cambios
+  por hora y persona, aparte de las capturas. Los de un admin quedan en `audit_log` como `sku.texts`.
 - `GET /api/skus/{id}/photo` entrega la foto optimizada (JPEG); `{id}` es el de la captura, no el SKU.
-- `POST /api/skus` (multipart con `sku`, `price` y `photo`, una vez cada uno; cualquier otro campo responde `400`) guarda
-  una captura y responde `201` con ella. SKU: de 1 a 32 dígitos. Precio: de 0 a 9999999999.99, con punto y máximo 2
+- `POST /api/skus` (multipart con `sku`, `price` y `photo`, una vez cada uno, y `description` opcional; cualquier otro campo
+  responde `400`) guarda una captura y responde `201` con ella. `description` vacía o ausente conserva la que había. SKU: de 1 a 32 dígitos. Precio: de 0 a 9999999999.99, con punto y máximo 2
   decimales. Foto: PNG, JPEG o WebP por contenido, máximo 10 MB, 8000 píxeles por lado y 32 megapíxeles (`413`; otro
   tipo, `415`). Lleva `X-XSRF-TOKEN` como toda escritura y admite 60 capturas por hora y persona (`429` con `Retry-After`).
 - El autor sale siempre de la sesión. `saved_by` es el nombre del colaborador y se conserva aunque se elimine; las

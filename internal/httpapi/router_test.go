@@ -175,7 +175,9 @@ func TestProtectedGroupsAnswer401(t *testing.T) {
 		{http.MethodGet, "/api/skus"},
 		{http.MethodPost, "/api/skus"},
 		{http.MethodGet, "/api/skus/list"},
+		{http.MethodGet, "/api/skus/zones"},
 		{http.MethodGet, "/api/skus/12345/history"},
+		{http.MethodPut, "/api/skus/12345/texts"},
 		{http.MethodGet, "/api/skus/1/photo"},
 	} {
 		rec := do(t, h, httptest.NewRequest(tc.method, tc.path, nil))
