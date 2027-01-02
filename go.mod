@@ -4,8 +4,8 @@ go 1.26.10
 
 require (
 	github.com/anthropics/anthropic-sdk-go/v2 v2.27.0
-	github.com/chromedp/cdproto v0.161.7
-	github.com/chromedp/chromedp v0.24.8
+	github.com/chromedp/cdproto v0.162.8
+	github.com/chromedp/chromedp v0.25.0
 	github.com/go-chi/chi/v5 v5.5.0
 	github.com/go-telegram/bot v1.32.0
 	github.com/jackc/pgx/v5 v5.14.1
