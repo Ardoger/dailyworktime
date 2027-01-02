@@ -59,6 +59,7 @@ export class RulesPage implements OnInit {
   protected readonly timezone = signal('');
   protected readonly cutoff = signal('');
   protected readonly includeInactiveZones = signal(false);
+  protected readonly autoPublish = signal(true);
   protected readonly mutators = signal<Mutator[]>([]);
   protected readonly newMutator = signal<MutatorInput>({ ...EMPTY_MUTATOR });
   protected readonly statuses = signal<CellStatus[]>([]);
@@ -115,6 +116,7 @@ export class RulesPage implements OnInit {
       this.timezone.set(s.timezone);
       this.cutoff.set(s.week_cutoff);
       this.includeInactiveZones.set(s.include_inactive_zones ?? false);
+      this.autoPublish.set(s.auto_publish ?? true);
     }
     this.zoneLimits.set(this.rules.zones().map((z) => ({ id: z.id, name: z.name, limit: z.rest_limit })));
     this.mutators.set(this.rules.mutators().map((m) => ({ ...m })));
@@ -287,7 +289,9 @@ export class RulesPage implements OnInit {
   // ---- publishing ----
 
   protected async savePublishing(): Promise<void> {
-    await this.run('publishing', () => this.rules.saveSettings({ include_inactive_zones: this.includeInactiveZones() }));
+    await this.run('publishing', () =>
+      this.rules.saveSettings({ include_inactive_zones: this.includeInactiveZones(), auto_publish: this.autoPublish() }),
+    );
   }
 
   // ---- time zone and weekly cut-off ----

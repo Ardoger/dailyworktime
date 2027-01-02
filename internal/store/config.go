@@ -17,6 +17,8 @@ var (
 	ErrInvalidRef = errors.New("referenced row does not exist")
 	// ErrProtected is returned when a built-in row (status D or V) may not be removed or recoded.
 	ErrProtected = errors.New("protected row")
+	// ErrReferenced is returned when a zone or employee still has employees or published schedules.
+	ErrReferenced = errors.New("row has published history")
 )
 
 // Setting keys of the settings table.
@@ -30,6 +32,7 @@ const (
 	keyAMTo                  = "am_to"
 	keyMaxExtractions        = "max_extractions_per_day"
 	keyIncludeInactiveZones  = "include_inactive_zones"
+	keyAutoPublish           = "auto_publish"
 	// keyDefaultsSeeded marks that SeedDefaults already ran, so rows an
 	// admin deletes later are not brought back.
 	keyDefaultsSeeded = "defaults_seeded"
@@ -50,6 +53,9 @@ type Settings struct {
 	// IncludeInactiveZones publishes the rows of inactive zones too, which
 	// then have to be assigned; false (the default) ignores them.
 	IncludeInactiveZones bool
+	// AutoPublish publishes an upload right after its extraction when nothing
+	// is pending; a missing key means true.
+	AutoPublish bool
 }
 
 // DayRule holds the entry times of one day of the week (1 = Monday).
@@ -105,6 +111,7 @@ func settingValues(st Settings) map[string]any {
 		keyAMTo:                  st.AMTo,
 		keyMaxExtractions:        st.MaxExtractionsPerDay,
 		keyIncludeInactiveZones:  st.IncludeInactiveZones,
+		keyAutoPublish:           st.AutoPublish,
 	}
 }
 
@@ -176,6 +183,13 @@ func loadSettings(ctx context.Context, q queryer) (Settings, error) {
 	if v, ok := raw[keyIncludeInactiveZones]; ok {
 		if err := json.Unmarshal(v, &st.IncludeInactiveZones); err != nil {
 			return Settings{}, fmt.Errorf("setting %s: %w", keyIncludeInactiveZones, err)
+		}
+	}
+	// Optional too: a missing key means true.
+	st.AutoPublish = true
+	if v, ok := raw[keyAutoPublish]; ok {
+		if err := json.Unmarshal(v, &st.AutoPublish); err != nil {
+			return Settings{}, fmt.Errorf("setting %s: %w", keyAutoPublish, err)
 		}
 	}
 	return st, nil
@@ -258,6 +272,7 @@ func (s *Store) SeedDefaults(ctx context.Context) error {
 			AMFrom:                r.AMFrom,
 			AMTo:                  r.AMTo,
 			MaxExtractionsPerDay:  DefaultMaxExtractionsPerDay,
+			AutoPublish:           true,
 		}); err != nil {
 			return err
 		}

@@ -67,7 +67,7 @@ func TestSettingsAndDayRulesRoundTrip(t *testing.T) {
 	}
 
 	want := store.Settings{Timezone: "America/Monterrey", WeekCutoff: schedule.At(18, 30), ShortLunchMinutes: 45,
-		TentativeLunchMinutes: 90, RestLimit: 3, AMFrom: 6, AMTo: 10, IncludeInactiveZones: true}
+		TentativeLunchMinutes: 90, RestLimit: 3, AMFrom: 6, AMTo: 10, IncludeInactiveZones: true, AutoPublish: false}
 	if err := st.SetSettings(ctx, &admin.ID, want); err != nil {
 		t.Fatal(err)
 	}
@@ -81,6 +81,14 @@ func TestSettingsAndDayRulesRoundTrip(t *testing.T) {
 	}
 	if got, err := st.Settings(ctx); err != nil || got.IncludeInactiveZones {
 		t.Errorf("missing include_inactive_zones = %+v, %v", got, err)
+	}
+
+	// auto_publish is also optional and, unlike the others, defaults to true.
+	if _, err := pool.Exec(ctx, "DELETE FROM settings WHERE key = 'auto_publish'"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := st.Settings(ctx); err != nil || !got.AutoPublish {
+		t.Errorf("missing auto_publish = %+v, %v", got, err)
 	}
 
 	days, _ := st.DayRules(ctx)

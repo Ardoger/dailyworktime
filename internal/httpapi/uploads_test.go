@@ -428,6 +428,36 @@ func TestSettingsIncludeInactiveZonesRoundTrip(t *testing.T) {
 	}
 }
 
+func TestSettingsAutoPublishRoundTrip(t *testing.T) {
+	env := newUploadEnv(t, mexicoCity(t, 2026, time.December, 13, 17), nil)
+	const path = "/api/admin/config/settings"
+	read := func(rec *httptest.ResponseRecorder) bool {
+		t.Helper()
+		env.want(rec, http.StatusOK)
+		s := decodeBody[settingsBody](t, rec)
+		if s.AutoPublish == nil {
+			t.Fatal("auto_publish is missing from the settings")
+		}
+		return *s.AutoPublish
+	}
+
+	if !read(env.admin(http.MethodGet, path, "")) {
+		t.Fatal("auto_publish must default to true")
+	}
+	settings := `{"timezone":"America/Mexico_City","week_cutoff":"20:00","short_lunch_minutes":30,` +
+		`"tentative_lunch_minutes":60,"rest_limit":2,"am_from":7,"am_to":11`
+	if read(env.admin(http.MethodPut, path, settings+`,"auto_publish":false}`)) {
+		t.Fatal("auto_publish was not turned off")
+	}
+	// A PUT without the field keeps the value.
+	if read(env.admin(http.MethodPut, path, settings+`}`)) {
+		t.Fatal("a PUT without auto_publish changed it")
+	}
+	if !read(env.admin(http.MethodPut, path, settings+`,"auto_publish":true}`)) {
+		t.Fatal("auto_publish was not turned on")
+	}
+}
+
 func TestUploadDailyExtractionQuota(t *testing.T) {
 	env := newUploadEnv(t, mexicoCity(t, 2026, time.December, 13, 17), nil)
 

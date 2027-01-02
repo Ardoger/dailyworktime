@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Ardoger/dailyworktime/internal/store"
 	"github.com/Ardoger/dailyworktime/internal/store/storetest"
@@ -72,8 +73,8 @@ func TestConfigRoutesNeedAnAdminSession(t *testing.T) {
 		"GET /api/admin/config/mutators/1", "PUT /api/admin/config/mutators/1", "DELETE /api/admin/config/mutators/1",
 		"GET /api/admin/config/statuses", "POST /api/admin/config/statuses",
 		"GET /api/admin/config/statuses/1", "PUT /api/admin/config/statuses/1", "DELETE /api/admin/config/statuses/1",
-		"GET /api/admin/zones", "POST /api/admin/zones", "GET /api/admin/zones/1", "PUT /api/admin/zones/1",
-		"GET /api/admin/employees", "POST /api/admin/employees", "GET /api/admin/employees/1", "PUT /api/admin/employees/1",
+		"GET /api/admin/zones", "POST /api/admin/zones", "GET /api/admin/zones/1", "PUT /api/admin/zones/1", "DELETE /api/admin/zones/1",
+		"GET /api/admin/employees", "POST /api/admin/employees", "GET /api/admin/employees/1", "PUT /api/admin/employees/1", "DELETE /api/admin/employees/1",
 	}
 	for _, rt := range routes {
 		method, path, _ := strings.Cut(rt, " ")
@@ -312,8 +313,18 @@ func TestConfigZonesAndEmployees(t *testing.T) {
 	if z := decodeBody[store.Zone](t, rec); z.RestLimit != nil || z.Active {
 		t.Errorf("zone after null = %+v", z)
 	}
-	// No physical delete of zones or employees: the route does not exist.
-	env.want(env.admin(http.MethodDelete, "/api/admin/zones/"+zid, ""), 404)
+	// Zones with employees are retained and explain how to proceed.
+	env.want(env.admin(http.MethodPost, "/api/admin/employees", `{"zone_id":`+zid+`,"display_name":"Persona temporal"}`), http.StatusCreated)
+	zoneDelete := env.admin(http.MethodDelete, "/api/admin/zones/"+zid, "")
+	env.want(zoneDelete, http.StatusConflict)
+	if !strings.Contains(zoneDelete.Body.String(), "La zona Zona 2 tiene colaboradores u horarios publicados: desactívala en lugar de borrarla.") {
+		t.Errorf("zone delete conflict = %s", zoneDelete.Body.String())
+	}
+	newZone := env.admin(http.MethodPost, "/api/admin/zones", `{"name":"Zona temporal"}`)
+	env.want(newZone, http.StatusCreated)
+	tempZoneID := idOf(t, newZone)
+	env.want(env.admin(http.MethodDelete, "/api/admin/zones/"+tempZoneID, ""), http.StatusNoContent)
+	env.want(env.admin(http.MethodDelete, "/api/admin/zones/"+tempZoneID, ""), http.StatusNotFound)
 	env.want(env.admin(http.MethodPut, "/api/admin/zones/9999", `{"name":"X"}`), 404)
 
 	// Employees.
@@ -358,14 +369,67 @@ func TestConfigZonesAndEmployees(t *testing.T) {
 	}
 	env.want(env.admin(http.MethodGet, ep+"?zone_id=1%20OR%201=1", ""), 400)
 	env.want(env.admin(http.MethodGet, ep+"?active=maybe", ""), 400)
-	env.want(env.admin(http.MethodDelete, ep+"/"+eid, ""), 404)
+	env.want(env.admin(http.MethodDelete, ep+"/999999", ""), http.StatusNotFound)
+	if _, err := env.st.SaveSchedule(context.Background(), store.NewSchedule{
+		WeekStart: time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC), Publish: true, Rules: []byte(`{}`),
+		Days: []store.ScheduleDay{{EmployeeID: e.ID, ZoneID: e.ZoneID, Position: 1, Date: time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC), Kind: "work"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	employeeDelete := env.admin(http.MethodDelete, ep+"/"+eid, "")
+	env.want(employeeDelete, http.StatusConflict)
+	if !strings.Contains(employeeDelete.Body.String(), "Ángel O'Brien tiene horarios publicados: desactívalo en lugar de borrarlo.") {
+		t.Errorf("employee delete conflict = %s", employeeDelete.Body.String())
+	}
+
+	// A zone with no employees but with published schedule days is retained too.
+	ctx := context.Background()
+	held, err := env.st.CreateZone(ctx, nil, store.Zone{Name: "Zona con historial", Active: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mover, err := env.st.CreateEmployee(ctx, &env.authEnv.admin.ID, store.Employee{ZoneID: held.ID, DisplayName: "Mover", Active: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.st.SaveSchedule(ctx, store.NewSchedule{
+		WeekStart: time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC), Publish: true, Rules: []byte(`{}`),
+		Days: []store.ScheduleDay{{EmployeeID: mover.ID, ZoneID: held.ID, Position: 1, Date: time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC), Kind: "work"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	mover.ZoneID = zones[1].ID
+	if _, err := env.st.UpdateEmployee(ctx, &env.authEnv.admin.ID, mover); err != nil {
+		t.Fatal(err)
+	}
+	heldPath := "/api/admin/zones/" + strconv.FormatInt(held.ID, 10)
+	heldDelete := env.admin(http.MethodDelete, heldPath, "")
+	env.want(heldDelete, http.StatusConflict)
+	if !strings.Contains(heldDelete.Body.String(), "La zona Zona con historial tiene colaboradores u horarios publicados: desactívala en lugar de borrarla.") {
+		t.Errorf("zone delete conflict by schedule days = %s", heldDelete.Body.String())
+	}
+	env.want(env.admin(http.MethodGet, heldPath, ""), http.StatusOK)
+
+	removable, err := env.st.CreateEmployee(context.Background(), &env.authEnv.admin.ID, store.Employee{ZoneID: zones[1].ID, DisplayName: "Temporal", Active: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	removablePath := ep + "/" + strconv.FormatInt(removable.ID, 10)
+	env.want(env.admin(http.MethodDelete, removablePath, ""), http.StatusNoContent)
+	env.want(env.admin(http.MethodDelete, removablePath, ""), http.StatusNotFound)
 
 	// The audit trail names the admin and keeps the email out.
 	log, _ := env.st.AuditLog(context.Background(), 100)
-	var sawEmployee bool
+	var sawEmployee, sawEmployeeDelete, sawZoneDelete bool
 	for _, a := range log {
+		if a.Action == "config.zone.delete" {
+			sawZoneDelete = true
+		}
 		if strings.HasPrefix(a.Action, "config.employee.") {
 			sawEmployee = true
+			if a.Action == "config.employee.delete" {
+				sawEmployeeDelete = true
+			}
 			if a.AdminID == nil || *a.AdminID != env.authEnv.admin.ID || bytes.Contains(a.Detail, []byte("example.org")) {
 				t.Errorf("audit %s: admin %v detail %s", a.Action, a.AdminID, a.Detail)
 			}
@@ -373,5 +437,8 @@ func TestConfigZonesAndEmployees(t *testing.T) {
 	}
 	if !sawEmployee {
 		t.Error("no employee audit rows")
+	}
+	if !sawEmployeeDelete || !sawZoneDelete {
+		t.Errorf("delete audit actions missing: employee=%v zone=%v", sawEmployeeDelete, sawZoneDelete)
 	}
 }

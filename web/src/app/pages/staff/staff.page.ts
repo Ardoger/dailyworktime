@@ -26,7 +26,7 @@ const emptyEmployee = (zoneId: number): EmployeeDraft => ({
   active: true,
 });
 
-/** Admin page of zones and employees. Deactivating keeps the history; nothing is deleted. */
+/** Admin page of zones and employees. Rows with history are deactivated; rows without it can be deleted. */
 @Component({
   selector: 'app-staff-page',
   imports: [DatePipe],
@@ -51,6 +51,21 @@ export class StaffPage implements OnInit {
   protected readonly pending = signal<TelegramLink[]>([]);
   protected readonly linked = signal<TelegramLink[]>([]);
   protected readonly linkError = signal('');
+  protected readonly deleting = signal<{ kind: 'zone' | 'employee'; id: number; name: string } | null>(null);
+  protected readonly rowErrors = signal<Record<string, string>>({});
+
+  protected askDelete(kind: 'zone' | 'employee', id: number, name: string): void { this.deleting.set({ kind, id, name }); }
+  protected async confirmDelete(): Promise<void> {
+    const item = this.deleting(); if (!item) return;
+    const key = `${item.kind}-${item.id}`;
+    this.busy.set(true);
+    this.rowErrors.update(({ [key]: _, ...rest }) => rest);
+    try {
+      if (item.kind === 'zone') { await this.catalog.deleteZone(item.id); this.zones.update((xs) => xs.filter((x) => x.id !== item.id)); }
+      else { await this.catalog.deleteEmployee(item.id); this.employees.update((xs) => xs.filter((x) => x.id !== item.id)); }
+    } catch (err) { this.rowErrors.update((xs) => ({ ...xs, [key]: errorMessage(err) })); }
+    finally { this.deleting.set(null); this.busy.set(false); }
+  }
 
   ngOnInit(): void {
     void this.load();
