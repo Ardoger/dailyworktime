@@ -1,6 +1,6 @@
 module github.com/Ardoger/dailyworktime
 
-go 1.26.0
+go 1.26.10
 
 require (
 	github.com/anthropics/anthropic-sdk-go/v2 v2.22.0
@@ -13,7 +13,7 @@ require (
 	github.com/riverqueue/river v0.50.0
 	github.com/riverqueue/river/riverdriver/riverpgxv5 v0.50.0
 	github.com/riverqueue/river/rivertype v0.50.0
-	github.com/wneessen/go-mail v0.7.2
+	github.com/wneessen/go-mail v0.8.2
 	golang.org/x/crypto v0.61.0
 	golang.org/x/image v0.45.0
 	golang.org/x/term v0.49.0
