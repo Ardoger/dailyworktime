@@ -66,7 +66,8 @@ type Deps struct {
 	Telegram TelegramLogin
 	// UploadLimit is uploads per hour and admin; 0 uses the default.
 	UploadLimit int
-	// SKULimit is product captures per hour and person; 0 uses the default.
+	// SKULimit is product captures per hour and person, and apart the changes
+	// of product texts; 0 uses the default.
 	SKULimit int
 	// TrustedProxies may set X-Forwarded-For (TRUSTED_PROXY).
 	TrustedProxies []netip.Prefix
@@ -229,8 +230,9 @@ func NewRouter(d Deps) http.Handler {
 			}
 			(&skusAPI{
 				st: d.Config, auth: d.Auth, storage: d.Storage, now: now, logger: d.Logger,
-				svc:     intake.NewSKUs(d.Config, d.Storage, now, d.Logger),
-				perHour: newLimiter(limit(d.SKULimit, DefaultSKULimit), time.Hour, now),
+				svc:          intake.NewSKUs(d.Config, d.Storage, now, d.Logger),
+				perHour:      newLimiter(limit(d.SKULimit, DefaultSKULimit), time.Hour, now),
+				textsPerHour: newLimiter(limit(d.SKULimit, DefaultSKULimit), time.Hour, now),
 			}).routes(r)
 		})
 	})

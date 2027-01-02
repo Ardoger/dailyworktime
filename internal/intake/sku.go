@@ -7,7 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/Ardoger/dailyworktime/internal/store"
 )
@@ -18,9 +21,15 @@ var (
 	// ErrPrice means the price is not a decimal from 0 to 9999999999.99 with
 	// at most 2 decimals.
 	ErrPrice = errors.New("invalid price")
+	// ErrSKUText means a product text is over 200 characters or has
+	// control characters.
+	ErrSKUText = errors.New("invalid sku text")
 	// ErrSKUAuthor means the author is missing, deleted or inactive.
 	ErrSKUAuthor = errors.New("sku author not found or inactive")
 )
+
+// maxSKUText is the longest description or title of a product, in characters.
+const maxSKUText = 200
 
 // adminSavedBy signs the entries of the admins: they have no display name and
 // their e-mail, which is their login, is not for every employee to see.
@@ -41,6 +50,21 @@ func ValidSKU(s string) bool { return skuRe.MatchString(s) }
 // ValidPrice reports whether s is a price: a decimal with a point, from 0 to
 // 9999999999.99 and with at most 2 decimals.
 func ValidPrice(s string) bool { return priceRe.MatchString(s) }
+
+// CleanSKUText trims a product text and collapses its runs of spaces. It
+// returns ErrSKUText when the result is too long or the text, apart from its
+// ends, has control characters.
+func CleanSKUText(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if !utf8.ValidString(s) || strings.ContainsFunc(s, unicode.IsControl) {
+		return "", ErrSKUText
+	}
+	s = strings.Join(strings.Fields(s), " ")
+	if utf8.RuneCountInString(s) > maxSKUText {
+		return "", ErrSKUText
+	}
+	return s, nil
+}
 
 // skuStore is the slice of *store.Store the service needs.
 type skuStore interface {
@@ -80,17 +104,24 @@ type SKUCapture struct {
 	SKU   string
 	Price string // decimal with a point, as typed: it never becomes a float
 	Photo []byte
+	// Description is the product's; empty keeps the one it has.
+	Description string
 }
 
 // Register validates the capture, saves its optimized photo and inserts the
 // entry; if the insert fails the photo is removed. The errors callers answer
-// are ErrSKU, ErrPrice, ErrSKUAuthor, ErrTooLarge, ErrType and ErrDimensions.
+// are ErrSKU, ErrPrice, ErrSKUText, ErrSKUAuthor, ErrTooLarge, ErrType and
+// ErrDimensions.
 func (s *SKUService) Register(ctx context.Context, by SKUAuthor, c SKUCapture) (store.SKUEntry, error) {
 	if !ValidSKU(c.SKU) {
 		return store.SKUEntry{}, ErrSKU
 	}
 	if !ValidPrice(c.Price) {
 		return store.SKUEntry{}, ErrPrice
+	}
+	description, err := CleanSKUText(c.Description)
+	if err != nil {
+		return store.SKUEntry{}, err
 	}
 	savedBy, err := s.authorName(ctx, by)
 	if err != nil {
@@ -106,6 +137,7 @@ func (s *SKUService) Register(ctx context.Context, by SKUAuthor, c SKUCapture) (
 	defer cancel()
 	e, err := s.st.CreateSKUEntry(insertCtx, by.AdminID, store.SKUEntry{
 		SKU: c.SKU, Price: c.Price, PhotoPath: path, EmployeeID: by.EmployeeID, SavedBy: savedBy, CreatedAt: s.now(),
+		Description: description,
 	})
 	if err != nil {
 		if rerr := s.root.Remove(filepath.FromSlash(path)); rerr != nil {

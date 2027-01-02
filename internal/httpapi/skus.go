@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -20,7 +21,8 @@ import (
 	"github.com/Ardoger/dailyworktime/internal/store"
 )
 
-// DefaultSKULimit is product captures per hour and person (SEGURIDAD criterion 9).
+// DefaultSKULimit is product captures per hour and person (SEGURIDAD criterion
+// 9); the changes of product texts have the same limit, counted apart.
 const DefaultSKULimit = 60
 
 const (
@@ -28,17 +30,30 @@ const (
 	// The product list loads in short pages, as the app scrolls.
 	defaultSKUListLimit = 3
 	maxSKUListLimit     = 30
-	// maxSKUField bounds the text fields of the form: both are far shorter.
-	maxSKUField = 64
+	// maxSKUQuery is the longest text= of the list, in characters.
+	maxSKUQuery = 100
+	// maxSKUTextsBody bounds the JSON with the two texts, even if every
+	// character comes escaped.
+	maxSKUTextsBody = 16 << 10
 )
+
+// skuFormLimits has the fields of the form and the bytes read of each at most;
+// the valid texts are far shorter.
+var skuFormLimits = map[string]int64{"sku": 64, "price": 64, "description": 4 << 10, "photo": MaxUploadBytes}
+
+// skuZoneRe is the zones that sku_products computes.
+var skuZoneRe = regexp.MustCompile(`^([0-9]|ropa|udi)$`)
 
 const (
 	msgSKUInvalid    = "el SKU debe tener entre 1 y 32 dígitos"
 	msgPriceInvalid  = "el precio debe ser un número de 0 a 9999999999.99 con punto y máximo 2 decimales"
-	msgSKUForm       = "envía un formulario multipart con los campos sku, price y photo, una vez cada uno"
+	msgSKUForm       = "envía un formulario multipart con los campos sku, price y photo y, si quieres, description, una vez cada uno"
 	msgSKUDimensions = "la foto supera el máximo de 32 megapíxeles o de 8000 píxeles por lado"
 	msgSKUListLimit  = "limit debe ser un número de 1 a 30"
 	msgSKUListBefore = "before debe ser el valor next de la página anterior"
+	msgSKUListZone   = "zone debe ser un dígito del 0 al 9, ropa o udi"
+	msgSKUText       = "la descripción y el título de Coppel admiten hasta 200 caracteres, sin caracteres de control"
+	msgSKUTexts      = "envía un JSON con description y com_title"
 )
 
 // Age of an entry in local days; the app colours the price and date with it.
@@ -49,15 +64,17 @@ const (
 )
 
 // skusAPI serves /api/skus to employees and admins: the latest capture of a
-// product, its history, the list of products, the photos and new captures.
+// product, its history, the list of products and their zones, the photos, new
+// captures and the texts of each product.
 type skusAPI struct {
-	st      *store.Store
-	auth    *auth.Service
-	svc     *intake.SKUService
-	storage *os.Root
-	perHour *limiter
-	now     func() time.Time
-	logger  *slog.Logger
+	st           *store.Store
+	auth         *auth.Service
+	svc          *intake.SKUService
+	storage      *os.Root
+	perHour      *limiter // captures
+	textsPerHour *limiter
+	now          func() time.Time
+	logger       *slog.Logger
 }
 
 func (a *skusAPI) routes(r chi.Router) {
@@ -65,7 +82,9 @@ func (a *skusAPI) routes(r chi.Router) {
 	r.Get("/", a.lookup)
 	r.Post("/", a.create)
 	r.Get("/list", a.list)
+	r.Get("/zones", a.zones)
 	r.Get("/{sku}/history", a.history)
+	r.Put("/{sku}/texts", a.updateTexts)
 	r.Get("/{id}/photo", a.photo)
 }
 
@@ -89,13 +108,16 @@ func (a *skusAPI) activeOnly(next http.Handler) http.Handler {
 }
 
 type skuEntryJSON struct {
-	ID        int64     `json:"id"`
-	SKU       string    `json:"sku"`
-	Price     string    `json:"price"`
-	SavedBy   string    `json:"saved_by"`
-	CreatedAt time.Time `json:"created_at"`
-	AgeStatus string    `json:"age_status"`
-	PhotoURL  string    `json:"photo_url"`
+	ID          int64     `json:"id"`
+	SKU         string    `json:"sku"`
+	Description string    `json:"description"`
+	ComTitle    string    `json:"com_title"`
+	Zone        string    `json:"zone"`
+	Price       string    `json:"price"`
+	SavedBy     string    `json:"saved_by"`
+	CreatedAt   time.Time `json:"created_at"`
+	AgeStatus   string    `json:"age_status"`
+	PhotoURL    string    `json:"photo_url"`
 }
 
 type skuLookupJSON struct {
@@ -111,6 +133,29 @@ type skuHistoryJSON struct {
 type skuListJSON struct {
 	Items []skuEntryJSON `json:"items"`
 	Next  *string        `json:"next"`
+}
+
+type skuZoneJSON struct {
+	Zone  string `json:"zone"`
+	Total int64  `json:"total"`
+}
+
+type skuZonesJSON struct {
+	Items []skuZoneJSON `json:"items"`
+}
+
+// skuTextsRequest replaces both texts; a missing one is refused instead of
+// erasing it.
+type skuTextsRequest struct {
+	Description *string `json:"description"`
+	ComTitle    *string `json:"com_title"`
+}
+
+type skuProductJSON struct {
+	SKU         string `json:"sku"`
+	Description string `json:"description"`
+	ComTitle    string `json:"com_title"`
+	Zone        string `json:"zone"`
 }
 
 func (a *skusAPI) lookup(w http.ResponseWriter, r *http.Request) {
@@ -155,7 +200,8 @@ func (a *skusAPI) history(w http.ResponseWriter, r *http.Request) {
 
 // list answers a page of products, each with its latest capture, from the most
 // recently captured to the oldest. A SKU captured again while someone scrolls
-// moves to the top, which that person has already passed.
+// moves to the top, which that person has already passed. text and zone narrow
+// the list; the client repeats them with each cursor.
 func (a *skusAPI) list(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	limit := defaultSKUListLimit
@@ -167,6 +213,16 @@ func (a *skusAPI) list(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = n
 	}
+	text, msg := cleanText("text", q.Get("text"), 0, maxSKUQuery)
+	if msg != "" {
+		badRequest(w, msg)
+		return
+	}
+	zone := q.Get("zone")
+	if q.Has("zone") && !skuZoneRe.MatchString(zone) {
+		badRequest(w, msgSKUListZone)
+		return
+	}
 	var before *store.SKUCursor
 	if q.Has("before") {
 		c, ok := parseSKUCursor(q.Get("before"))
@@ -177,7 +233,7 @@ func (a *skusAPI) list(w http.ResponseWriter, r *http.Request) {
 		before = &c
 	}
 	// One more than asked tells whether there is another page.
-	entries, err := a.st.LatestSKUEntries(r.Context(), before, limit+1)
+	entries, err := a.st.LatestSKUEntries(r.Context(), store.SKUFilter{Text: text, Zone: zone}, before, limit+1)
 	if err != nil {
 		writeInternalError(w, r, err)
 		return
@@ -191,6 +247,67 @@ func (a *skusAPI) list(w http.ResponseWriter, r *http.Request) {
 	if items, ok := a.response(w, r, entries...); ok {
 		writeJSON(w, http.StatusOK, skuListJSON{Items: items, Next: next})
 	}
+}
+
+// zones answers the zones that have products, with how many.
+func (a *skusAPI) zones(w http.ResponseWriter, r *http.Request) {
+	zones, err := a.st.SKUZones(r.Context())
+	if err != nil {
+		writeInternalError(w, r, err)
+		return
+	}
+	items := make([]skuZoneJSON, len(zones))
+	for i, z := range zones {
+		items[i] = skuZoneJSON(z)
+	}
+	writeJSON(w, http.StatusOK, skuZonesJSON{Items: items})
+}
+
+// updateTexts replaces the description and the title of a product.
+func (a *skusAPI) updateTexts(w http.ResponseWriter, r *http.Request) {
+	sess, _ := sessionFrom(r)
+	if !allowPerson(w, a.textsPerHour, sess) {
+		return
+	}
+	sku := chi.URLParam(r, "sku")
+	if !intake.ValidSKU(sku) {
+		badRequest(w, msgSKUInvalid)
+		return
+	}
+	var req skuTextsRequest
+	if !decodeJSONLimit(w, r, &req, maxSKUTextsBody) {
+		return
+	}
+	if req.Description == nil || req.ComTitle == nil {
+		badRequest(w, msgSKUTexts)
+		return
+	}
+	description, errDescription := intake.CleanSKUText(*req.Description)
+	comTitle, errTitle := intake.CleanSKUText(*req.ComTitle)
+	if errDescription != nil || errTitle != nil {
+		badRequest(w, msgSKUText)
+		return
+	}
+	var adminID *int64
+	if sess.Subject == store.SubjectAdmin {
+		adminID = &sess.SubjectID
+	}
+	p, err := a.st.UpdateSKUTexts(r.Context(), adminID, sku, description, comTitle)
+	if err != nil {
+		storeFail(w, r, err, storeMsgs{})
+		return
+	}
+	writeJSON(w, http.StatusOK, skuProductJSON(p))
+}
+
+// allowPerson spends one use of l by the signed-in person; over the limit it
+// has already answered 429.
+func allowPerson(w http.ResponseWriter, l *limiter, sess store.Session) bool {
+	ok, retry := l.allow(sess.Subject + ":" + strconv.FormatInt(sess.SubjectID, 10))
+	if !ok {
+		tooManyRequests(w, retry)
+	}
+	return ok
 }
 
 // formatSKUCursor encodes the position of e, in microseconds as Postgres
@@ -255,8 +372,7 @@ func (a *skusAPI) photo(w http.ResponseWriter, r *http.Request) {
 // field for it and any extra field is refused.
 func (a *skusAPI) create(w http.ResponseWriter, r *http.Request) {
 	sess, _ := sessionFrom(r)
-	if ok, retry := a.perHour.allow(sess.Subject + ":" + strconv.FormatInt(sess.SubjectID, 10)); !ok {
-		tooManyRequests(w, retry)
+	if !allowPerson(w, a.perHour, sess) {
 		return
 	}
 	c, ok := readSKUForm(w, r)
@@ -280,6 +396,8 @@ func (a *skusAPI) create(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, msgSKUInvalid)
 	case errors.Is(err, intake.ErrPrice):
 		badRequest(w, msgPriceInvalid)
+	case errors.Is(err, intake.ErrSKUText):
+		badRequest(w, msgSKUText)
 	case errors.Is(err, intake.ErrSKUAuthor):
 		writeError(w, http.StatusUnauthorized, msgUnauthorized)
 	case errors.Is(err, intake.ErrType):
@@ -293,9 +411,9 @@ func (a *skusAPI) create(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// readSKUForm reads the parts sku, price and photo, each exactly once, of a
-// body of at most MaxUploadBytes plus the framing. On failure it has already
-// answered 400 or 413.
+// readSKUForm reads the parts sku, price and photo, each exactly once, and
+// description, at most once, of a body of at most MaxUploadBytes plus the
+// framing. On failure it has already answered 400 or 413.
 func readSKUForm(w http.ResponseWriter, r *http.Request) (intake.SKUCapture, bool) {
 	r.Body = http.MaxBytesReader(w, r.Body, MaxUploadBytes+multipartSlack)
 	mr, err := r.MultipartReader()
@@ -312,11 +430,9 @@ func readSKUForm(w http.ResponseWriter, r *http.Request) (intake.SKUCapture, boo
 		if err != nil {
 			return intake.SKUCapture{}, uploadReadFailed(w, r, err, msgSKUForm)
 		}
-		name, limit := part.FormName(), int64(maxSKUField)
-		if name == "photo" {
-			limit = MaxUploadBytes
-		}
-		if _, repeated := parts[name]; repeated || (name != "sku" && name != "price" && name != "photo") {
+		name := part.FormName()
+		limit, known := skuFormLimits[name]
+		if _, repeated := parts[name]; repeated || !known {
 			badRequest(w, msgSKUForm)
 			return intake.SKUCapture{}, false
 		}
@@ -330,6 +446,8 @@ func readSKUForm(w http.ResponseWriter, r *http.Request) (intake.SKUCapture, boo
 				writeError(w, http.StatusRequestEntityTooLarge, msgUploadTooLarge)
 			case "sku":
 				badRequest(w, msgSKUInvalid)
+			case "description":
+				badRequest(w, msgSKUText)
 			default:
 				badRequest(w, msgPriceInvalid)
 			}
@@ -337,11 +455,16 @@ func readSKUForm(w http.ResponseWriter, r *http.Request) (intake.SKUCapture, boo
 		}
 		parts[name] = data
 	}
-	if len(parts) != 3 || len(parts["photo"]) == 0 {
+	_, hasSKU := parts["sku"]
+	_, hasPrice := parts["price"]
+	if !hasSKU || !hasPrice || len(parts["photo"]) == 0 {
 		badRequest(w, msgSKUForm)
 		return intake.SKUCapture{}, false
 	}
-	return intake.SKUCapture{SKU: string(parts["sku"]), Price: string(parts["price"]), Photo: parts["photo"]}, true
+	return intake.SKUCapture{
+		SKU: string(parts["sku"]), Price: string(parts["price"]), Photo: parts["photo"],
+		Description: string(parts["description"]),
+	}, true
 }
 
 // response converts entries, with their date and age in the configured time
@@ -357,7 +480,8 @@ func (a *skusAPI) response(w http.ResponseWriter, r *http.Request, entries ...st
 	out := make([]skuEntryJSON, len(entries))
 	for i, e := range entries {
 		out[i] = skuEntryJSON{
-			ID: e.ID, SKU: e.SKU, Price: e.Price, SavedBy: e.SavedBy, CreatedAt: e.CreatedAt.In(loc),
+			ID: e.ID, SKU: e.SKU, Description: e.Description, ComTitle: e.ComTitle, Zone: e.Zone,
+			Price: e.Price, SavedBy: e.SavedBy, CreatedAt: e.CreatedAt.In(loc),
 			AgeStatus: ageStatus(e.CreatedAt, now, loc),
 			PhotoURL:  "/api/skus/" + strconv.FormatInt(e.ID, 10) + "/photo",
 		}

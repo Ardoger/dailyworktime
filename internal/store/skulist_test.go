@@ -24,7 +24,7 @@ func TestLatestSKUEntries(t *testing.T) {
 	}
 	page := func(before *store.SKUCursor, limit int) []store.SKUEntry {
 		t.Helper()
-		out, err := st.LatestSKUEntries(ctx, before, limit)
+		out, err := st.LatestSKUEntries(ctx, store.SKUFilter{}, before, limit)
 		if err != nil {
 			t.Fatal(err)
 		}
