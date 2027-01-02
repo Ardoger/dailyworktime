@@ -38,6 +38,10 @@ var (
 // ValidSKU reports whether s is a SKU: 1 to 32 digits.
 func ValidSKU(s string) bool { return skuRe.MatchString(s) }
 
+// ValidPrice reports whether s is a price: a decimal with a point, from 0 to
+// 9999999999.99 and with at most 2 decimals.
+func ValidPrice(s string) bool { return priceRe.MatchString(s) }
+
 // skuStore is the slice of *store.Store the service needs.
 type skuStore interface {
 	Employee(ctx context.Context, id int64) (store.Employee, error)
@@ -85,7 +89,7 @@ func (s *SKUService) Register(ctx context.Context, by SKUAuthor, c SKUCapture) (
 	if !ValidSKU(c.SKU) {
 		return store.SKUEntry{}, ErrSKU
 	}
-	if !priceRe.MatchString(c.Price) {
+	if !ValidPrice(c.Price) {
 		return store.SKUEntry{}, ErrPrice
 	}
 	savedBy, err := s.authorName(ctx, by)

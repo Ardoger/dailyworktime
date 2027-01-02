@@ -50,6 +50,11 @@ func (b *Bot) command(ctx context.Context, m *Message) {
 	case "/desvincular":
 		b.unlink(ctx, m)
 	default:
+		// "/sku 517262 1299" and the like, sent without the photo.
+		if kind, _, _ := parseCaption(m.Text); kind != captionOther {
+			b.send(ctx, m.ChatID, msgSKUFormat, nil)
+			return
+		}
 		b.send(ctx, m.ChatID, msgUnknown, nil)
 	}
 }
@@ -279,28 +284,38 @@ func (b *Bot) unlink(ctx context.Context, m *Message) {
 	}
 }
 
-// schedule sends the PNG of the user's current or next week, only with an
-// approved link.
-func (b *Bot) schedule(ctx context.Context, m *Message, next bool) {
+// linkedEmployee returns the approved link of the sender and its employee,
+// who must be active. Otherwise it tells them what to do and ok is false.
+func (b *Bot) linkedEmployee(ctx context.Context, m *Message) (l store.TelegramLink, emp store.Employee, ok bool) {
 	l, err := b.st.ActiveTelegramLink(ctx, m.From.ID, b.now())
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		b.send(ctx, m.ChatID, msgNotLinked, nil)
-		return
+		return l, emp, false
 	case err != nil:
 		b.internal(ctx, m.ChatID, "read telegram link", err)
-		return
+		return l, emp, false
 	case l.Status != store.LinkApproved:
 		b.send(ctx, m.ChatID, fmt.Sprintf(msgLinkPending, l.EmployeeName, l.ZoneName), nil)
-		return
+		return l, emp, false
 	}
-	emp, err := b.st.Employee(ctx, l.EmployeeID)
+	emp, err = b.st.Employee(ctx, l.EmployeeID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		b.internal(ctx, m.ChatID, "read employee", err)
+		return l, emp, false
+	}
 	if err != nil || !emp.Active {
-		if err != nil && !errors.Is(err, store.ErrNotFound) {
-			b.internal(ctx, m.ChatID, "read employee", err)
-			return
-		}
 		b.send(ctx, m.ChatID, msgNotLinked, nil)
+		return l, emp, false
+	}
+	return l, emp, true
+}
+
+// schedule sends the PNG of the user's current or next week, only with an
+// approved link.
+func (b *Bot) schedule(ctx context.Context, m *Message, next bool) {
+	l, emp, ok := b.linkedEmployee(ctx, m)
+	if !ok {
 		return
 	}
 	week, err := b.week(ctx, next)
@@ -365,60 +380,54 @@ func (b *Bot) location(ctx context.Context) *time.Location {
 	return loc
 }
 
-// image takes the weekly image from an admin through the same checks as the
-// web upload and answers with the link to its review.
+// image decides what an image is from who sent it and its caption, before
+// downloading anything: an admin's is the weekly schedule unless the caption
+// tries to be a product; a linked employee's can only be a product.
 func (b *Bot) image(ctx context.Context, m *Message) {
 	admin, err := b.st.AdminByTelegramUserID(ctx, m.From.ID)
 	if errors.Is(err, store.ErrNotFound) {
-		b.send(ctx, m.ChatID, msgImageNotAdmin, nil)
+		if _, emp, ok := b.linkedEmployee(ctx, m); ok {
+			b.skuPhoto(ctx, m, intake.SKUAuthor{EmployeeID: &emp.ID})
+		}
 		return
 	}
 	if err != nil {
 		b.internal(ctx, m.ChatID, "read admin", err)
 		return
 	}
+	if kind, _, _ := parseCaption(m.Caption); kind != captionOther {
+		b.skuPhoto(ctx, m, intake.SKUAuthor{AdminID: &admin.ID})
+		return
+	}
+	if b.albums.ofProduct(ctx, m) {
+		b.send(ctx, m.ChatID, msgSKUAlbum, nil)
+		return
+	}
+	b.weekImage(ctx, m, admin.ID)
+}
+
+// weekImage takes the weekly image from an admin through the same checks as
+// the web upload and answers with the link to its review.
+func (b *Bot) weekImage(ctx context.Context, m *Message, adminID int64) {
 	if b.uploads == nil {
 		b.internal(ctx, m.ChatID, "uploads", errors.New("uploads are not configured"))
 		return
 	}
-	// The hourly limit is checked before the download but spent only after
-	// it succeeds: a failed download does not cost the admin an upload.
-	if b.perAdmin.full(m.From.ID) {
-		b.send(ctx, m.ChatID, msgUploadLimit, nil)
-		return
-	}
-	file, asPhoto := m.Document, false
-	if file == nil {
-		file, asPhoto = m.Photo, true
-	}
+	asPhoto := m.Document == nil
 	tip := ""
 	if asPhoto {
 		tip = msgPreferFile
 	}
-	if file.Size > intake.MaxBytes {
-		b.send(ctx, m.ChatID, msgUploadTooLarge+tip, nil)
+	data, ok := b.fetch(ctx, m, b.perAdmin, msgUploadLimit, tip)
+	if !ok {
 		return
 	}
-	data, err := b.client.Download(ctx, file.ID, intake.MaxBytes)
-	if errors.Is(err, ErrFileTooLarge) {
-		b.send(ctx, m.ChatID, msgUploadTooLarge+tip, nil)
-		return
-	}
-	if err != nil {
-		b.logger.WarnContext(ctx, "telegram: download file", "error", err)
-		b.send(ctx, m.ChatID, msgUploadFailed, nil)
-		return
-	}
-	if ok, _ := b.perAdmin.allow(m.From.ID); !ok {
-		b.send(ctx, m.ChatID, msgUploadLimit, nil)
-		return
-	}
-	up, err := b.uploads.Create(ctx, data, intake.SourceTelegram, admin.ID)
+	up, err := b.uploads.Create(ctx, data, intake.SourceTelegram, adminID)
 	var dup *intake.DuplicateError
 	var quota *intake.QuotaError
 	switch {
 	case err == nil:
-		b.logger.InfoContext(ctx, "telegram: upload received", "upload_id", up.ID, "admin_id", admin.ID, "as_photo", asPhoto)
+		b.logger.InfoContext(ctx, "telegram: upload received", "upload_id", up.ID, "admin_id", adminID, "as_photo", asPhoto)
 		b.send(ctx, m.ChatID, fmt.Sprintf(msgUploadDone, up.ID, up.WeekStart.Format(dateLayout),
 			up.WeekStart.AddDate(0, 0, 6).Format(dateLayout), b.reviewURL(up.ID))+tip, nil)
 	case errors.Is(err, intake.ErrType):
@@ -434,6 +443,40 @@ func (b *Bot) image(ctx context.Context, m *Message) {
 	default:
 		b.internal(ctx, m.ChatID, "create upload", err)
 	}
+}
+
+// fetch downloads the image of m within the size limit and the hourly limit
+// of its sender, which is checked before the download but spent only after it
+// succeeds: a failed download costs nothing. When ok is false it has already
+// answered; tip goes after the size error.
+func (b *Bot) fetch(ctx context.Context, m *Message, hourly *limiter, limitText, tip string) (data []byte, ok bool) {
+	if hourly.full(m.From.ID) {
+		b.send(ctx, m.ChatID, limitText, nil)
+		return nil, false
+	}
+	file := m.Document
+	if file == nil {
+		file = m.Photo
+	}
+	if file.Size > intake.MaxBytes {
+		b.send(ctx, m.ChatID, msgUploadTooLarge+tip, nil)
+		return nil, false
+	}
+	data, err := b.client.Download(ctx, file.ID, intake.MaxBytes)
+	if errors.Is(err, ErrFileTooLarge) {
+		b.send(ctx, m.ChatID, msgUploadTooLarge+tip, nil)
+		return nil, false
+	}
+	if err != nil {
+		b.logger.WarnContext(ctx, "telegram: download file", "error", err)
+		b.send(ctx, m.ChatID, msgUploadFailed, nil)
+		return nil, false
+	}
+	if ok, _ := hourly.allow(m.From.ID); !ok {
+		b.send(ctx, m.ChatID, limitText, nil)
+		return nil, false
+	}
+	return data, true
 }
 
 // reviewURL is the review page of an upload, built from PUBLIC_URL.

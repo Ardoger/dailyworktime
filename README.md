@@ -161,12 +161,13 @@ go run ./cmd/dailyworktime admin set-telegram ana@example.org 123456789
 
 - Colaboradores: `/start`, `/vincular` (zona y nombre con botones; queda una solicitud pendiente que vence a los 7
   días), `/horario` y `/siguiente` (su PNG, solo con la vinculación aprobada) y `/desvincular`. Una cuenta de Telegram
-  tiene a lo más una vinculación activa y un colaborador a lo más una aprobada.
+  tiene a lo más una vinculación activa y un colaborador a lo más una aprobada. También guardan precios de productos
+  (ver abajo).
 - Admins: reciben cada solicitud con botones Aprobar/Rechazar (se comprueba que quien pulsa es admin y que la solicitud
   sigue pendiente y vigente; cada decisión queda en `audit_log`). Enviar la imagen semanal (mejor como archivo que como
   foto) crea una subida con las mismas validaciones que la web y el bot responde con el enlace a `/admin/revision/{id}`.
-- Límites: 10 mensajes o botones por minuto y usuario, 10 imágenes por hora y admin. Se ignoran grupos, canales y
-  bots. El token nunca aparece en logs ni errores.
+- Límites: 10 mensajes o botones por minuto y usuario, 10 imágenes de horario por hora y admin, 60 productos por hora y
+  usuario (contados aparte de los de la web) y 10 MB por imagen. Se ignoran grupos, canales y bots. El token nunca aparece en logs ni errores.
 - Entrar en la web: `/entrar` muestra el botón «Entrar con Telegram» si además se define `TELEGRAM_BOT_USERNAME`
   (nombre público del bot). El botón es nuestro: carga `telegram-widget.js` sin atributos `data-*` y llama a
   `Telegram.Login.auth({bot_id, request_access})` con su propia función de respuesta, porque el `data-onauth` del widget
@@ -186,6 +187,30 @@ go run ./cmd/dailyworktime admin set-telegram ana@example.org 123456789
   service worker con sus cabeceras, se sirve tal cual se compiló y sin nonce: su CSP permite los scripts en línea por
   su hash SHA-256 (calculado al arrancar) y, solo ahí, `style-src 'unsafe-inline'`, porque Angular añade los estilos
   de los componentes al ejecutarse y sin red no hay nonce fresco que darles.
+
+### Guardar un precio desde el bot
+
+Un colaborador con la vinculación aprobada, o un admin, envía la foto del producto (como foto o como archivo) con el SKU y
+el precio en el pie de foto. El bot responde con el SKU, el precio y quién lo guardó, y la captura queda en el historial
+igual que las de la web (ver «SKU: precios y fotos de productos»). Formatos aceptados:
+
+```text
+517262 1299
+517262 $1,299.50
+SKU 517262 1299
+/sku 517262 1299
+```
+
+- El SKU son de 1 a 32 dígitos; con menos de 5 hay que escribir `SKU` delante, porque «14 20» puede ser una semana. En el
+  precio, el punto separa los centavos (máximo 2) y la coma solo los miles: `1,50` y `1.299` se rechazan por ambiguos.
+- Si el pie no se entiende, o un colaborador envía la foto sin pie, el bot explica el formato y no guarda nada. Sin una
+  vinculación aprobada indica `/vincular` y no descarga la foto.
+- **Horarios**: la imagen de un admin sin pie, o con un pie que no intenta ser un producto («Semana del 14 al 20»,
+  «14/12/2026»), sigue siendo el horario semanal. Nunca lo es si el pie menciona SKU o `$`, lleva un número de 5 dígitos o
+  más que no sea una fecha, o son solo números que no forman una fecha: si no es un producto válido, el bot explica el
+  formato.
+- En un álbum, Telegram pone el pie en una sola foto: se guarda esa, y las demás de un admin no se toman como horario. Por
+  eso las imágenes de horario enviadas en álbum tardan 2 segundos más.
 
 ## Sesiones y CSRF
 

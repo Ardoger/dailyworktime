@@ -108,6 +108,7 @@ func runServe(ctx context.Context, cfg config.Config, args []string, _ io.Writer
 			Client:    tgClient,
 			Store:     st,
 			Uploads:   intake.New(st, queue.EnqueueExtract, storage, nil, slog.Default()),
+			SKUs:      intake.NewSKUs(st, storage, nil, slog.Default()),
 			Renders:   renders,
 			PublicURL: cfg.PublicURL,
 			Logger:    slog.Default(),

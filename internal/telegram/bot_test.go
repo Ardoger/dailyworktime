@@ -85,6 +85,7 @@ func newBotEnv(t *testing.T) *botEnv {
 		Client:    e.client,
 		Store:     st,
 		Uploads:   intake.New(st, noJob, root, clock, quietLogger),
+		SKUs:      intake.NewSKUs(st, root, clock, quietLogger),
 		Renders:   newFakeRenders(t, time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC)),
 		PublicURL: publicURL + "/",
 		UserLimit: 1000, // TestUserLimit covers the limit; these flows send many updates at once
@@ -413,13 +414,42 @@ func TestUploadByBot(t *testing.T) {
 		t.Errorf("too wide = %q", got.text)
 	}
 
-	// Someone who is not an admin cannot upload.
+	// Someone who is neither an admin nor linked cannot send images.
 	got = last(t, e.sendFile(501, &File{ID: "doc4"}, false, pngImage(t, 2)))
-	if got.text != msgImageNotAdmin {
+	if got.text != msgNotLinked {
 		t.Errorf("non-admin upload = %q", got.text)
 	}
 	if n, _ := e.uploads(); n != 2 {
 		t.Errorf("uploads stored: %d", n)
+	}
+}
+
+// TestSKUByBot goes through PostgreSQL; sku_test.go covers the cases without it.
+func TestSKUByBot(t *testing.T) {
+	e := newBotEnv(t)
+	const ana int64 = 801
+	e.client.files["p"] = jpegImage(t)
+	photo := func(user int64, caption string) string {
+		t.Helper()
+		e.client.reset()
+		e.bot.Handle(e.ctx, Update{Message: &Message{
+			ChatID: user, Private: true, From: User{ID: user}, Photo: &File{ID: "p"}, Caption: caption,
+		}})
+		return last(t, e.client.to(user)).text
+	}
+	e.press(adminUser, "a:"+itoa(e.request(ana, "German")))
+	if got := photo(ana, "517262 $1,299.50"); got != fmt.Sprintf(msgSKUDone, "517262", "1299.50", "German") {
+		t.Errorf("employee = %q", got)
+	}
+	if got := photo(adminUser, "SKU 517262 1300"); got != fmt.Sprintf(msgSKUDone, "517262", "1300.00", "Administrador") {
+		t.Errorf("admin = %q", got)
+	}
+	entries, err := e.st.SKUHistory(e.ctx, "517262", 10)
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("%d entries, %v", len(entries), err)
+	}
+	if n, _ := e.uploads(); n != 0 || e.auditCount("sku.create") != 1 {
+		t.Errorf("%d uploads, %d audited", n, e.auditCount("sku.create"))
 	}
 }
 

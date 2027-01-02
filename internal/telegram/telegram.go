@@ -1,8 +1,9 @@
 // Package telegram is the bot (PLAN 9): employees link their account with an
 // admin's approval and ask for their schedule PNG; admins approve the links
-// and send the weekly image. It runs on long polling (no webhook, nothing
-// exposed). The Telegram API sits behind Client, so the handlers are tested
-// with a fake and no network.
+// and send the weekly image; both save prices of products by sending a photo
+// with its SKU. It runs on long polling (no webhook, nothing exposed). The
+// Telegram API sits behind Client, so the handlers are tested with a fake and
+// no network.
 package telegram
 
 import (
@@ -27,6 +28,8 @@ const (
 	DefaultUserLimit = 10
 	// DefaultUploadLimit is images per hour and admin, as on the web.
 	DefaultUploadLimit = 10
+	// DefaultSKULimit is product captures per hour and user, as on the web.
+	DefaultSKULimit = 60
 )
 
 // ErrFileTooLarge is returned by Client.Download for a file over the limit.
@@ -74,6 +77,10 @@ type Message struct {
 	Private bool
 	From    User
 	Text    string
+	// Caption is the text of a photo or document, whose Text is empty.
+	Caption string
+	// AlbumID is shared by the images sent together; empty for a single one.
+	AlbumID string
 	// Photo is the largest size of a photo; Document a file sent as such.
 	Photo    *File
 	Document *File
@@ -93,29 +100,53 @@ type Renderer interface {
 	Open(name string) (*os.File, error)
 }
 
+// Store is the part of *store.Store the bot uses.
+type Store interface {
+	AdminByTelegramUserID(ctx context.Context, telegramUserID int64) (store.Admin, error)
+	ListAdmins(ctx context.Context) ([]store.Admin, error)
+	ActiveTelegramLink(ctx context.Context, telegramUserID int64, now time.Time) (store.TelegramLink, error)
+	RequestTelegramLink(ctx context.Context, l store.TelegramLink) (store.TelegramLink, error)
+	DecideTelegramLink(ctx context.Context, id, adminID int64, approve bool, via string, now time.Time) (store.TelegramLink, error)
+	RevokeTelegramLink(ctx context.Context, telegramUserID int64, now time.Time) (store.TelegramLink, error)
+	Zones(ctx context.Context) ([]store.Zone, error)
+	Zone(ctx context.Context, id int64) (store.Zone, error)
+	LinkableEmployees(ctx context.Context, zoneID int64) ([]store.Employee, error)
+	Employee(ctx context.Context, id int64) (store.Employee, error)
+	Settings(ctx context.Context) (store.Settings, error)
+}
+
+// Uploader stores a weekly image and starts its extraction (an *intake.Service).
+type Uploader interface {
+	Create(ctx context.Context, data []byte, source string, adminID int64) (store.Upload, error)
+}
+
 // Config are the bot's collaborators.
 type Config struct {
 	Client  Client
-	Store   *store.Store
-	Uploads *intake.Service
+	Store   Store
+	Uploads Uploader
+	SKUs    *intake.SKUService
 	Renders Renderer
 	// PublicURL builds the links to the review page.
 	PublicURL string
-	// UserLimit and UploadLimit override the defaults when positive.
-	UserLimit, UploadLimit int
-	Now                    func() time.Time
-	Logger                 *slog.Logger
+	// UserLimit, UploadLimit and SKULimit override the defaults when positive.
+	UserLimit, UploadLimit, SKULimit int
+	Now                              func() time.Time
+	Logger                           *slog.Logger
 }
 
 // Bot handles the updates.
 type Bot struct {
 	client    Client
-	st        *store.Store
-	uploads   *intake.Service
+	st        Store
+	uploads   Uploader
+	skus      *intake.SKUService
 	renders   Renderer
 	publicURL string
 	perUser   *limiter
 	perAdmin  *limiter
+	perSKU    *limiter
+	albums    *albums
 	now       func() time.Time
 	logger    *slog.Logger
 }
@@ -134,14 +165,20 @@ func New(c Config) *Bot {
 	if c.UploadLimit <= 0 {
 		c.UploadLimit = DefaultUploadLimit
 	}
+	if c.SKULimit <= 0 {
+		c.SKULimit = DefaultSKULimit
+	}
 	return &Bot{
 		client:    c.Client,
 		st:        c.Store,
 		uploads:   c.Uploads,
+		skus:      c.SKUs,
 		renders:   c.Renders,
 		publicURL: strings.TrimRight(c.PublicURL, "/"),
 		perUser:   newLimiter(c.UserLimit, time.Minute, c.Now),
 		perAdmin:  newLimiter(c.UploadLimit, time.Hour, c.Now),
+		perSKU:    newLimiter(c.SKULimit, time.Hour, c.Now),
+		albums:    newAlbums(c.Now),
 		now:       c.Now,
 		logger:    c.Logger,
 	}
@@ -156,6 +193,7 @@ func (b *Bot) Handle(ctx context.Context, u Update) {
 		if m.From.IsBot || !m.Private || m.From.ID <= 0 {
 			return
 		}
+		b.albums.note(m) // even over the limit: its siblings may be within it
 		if ok, warn := b.perUser.allow(m.From.ID); !ok {
 			if warn {
 				b.send(ctx, m.ChatID, msgSlowDown, nil)
